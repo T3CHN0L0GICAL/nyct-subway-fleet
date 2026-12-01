@@ -1614,6 +1614,9 @@
     }
     .bus-stop-result > span:first-child { display:block; min-width:0; }
     .bus-stop-name { display:block; font-size:15px; line-height:1.25; font-weight:800; overflow-wrap:anywhere; }
+    .bus-stop-result.bus-stop-recent { border-left:3px solid #b88738 !important; }
+    .bus-stop-result.bus-stop-recent-exact { background:rgba(218,164,74,.18) !important; border-left:5px solid #f0b84f !important; box-shadow:inset 0 0 0 1px rgba(240,184,79,.55) !important; }
+    .bus-stop-result.bus-stop-recent-exact .bus-stop-name { color:#ffd27a; }
     .bus-stop-routes { display:flex; align-items:center; gap:5px; flex-wrap:wrap; justify-content:flex-start; max-width:220px; width:220px; }
     .bus-stop-results .bus-route-badge { flex:0 0 auto; }
     @media (max-width:560px) {
@@ -2804,6 +2807,19 @@ function renderFleetSystem() {
     const isBus = config.id === "bus";
     const isRailroad = config.id === "lirr" || config.id === "metro-north";
 
+    const sightingsSearch=document.getElementById("sightingsSearch");
+    if(sightingsSearch) sightingsSearch.placeholder=isBus ? "Search bus, fleet, stop, notes" : "Search car, fleet, station, notes, or consist car";
+    const advancedStationLabel=document.getElementById("sightingsStationFilter")?.closest("label");
+    if(advancedStationLabel && advancedStationLabel.firstChild) advancedStationLabel.firstChild.textContent=isBus ? "Stop" : "Station";
+    const consistFilter=document.getElementById("sightingsConsistFilter");
+    if(consistFilter) {
+        const consistOption=consistFilter.querySelector('option[value="consist"]');
+        const singleOption=consistFilter.querySelector('option[value="single"]');
+        if(consistOption) consistOption.hidden=isBus;
+        if(singleOption) singleOption.textContent=isBus ? "Single-bus logs only" : "Single-car logs only";
+        if(isBus && consistFilter.value==="consist") consistFilter.value="";
+    }
+
     if (logo) {
         logo.src = config.logo;
         logo.alt = config.logoAlt;
@@ -2995,6 +3011,7 @@ function toggleSettings() {
         settingsPanel.classList.add("hidden");
         settingsPanel.classList.remove("tools-mode");
     } else {
+        closeSettingsContentPanels();
         settingsPanel.classList.remove("account-settings-mode");
         settingsPanel.classList.add("tools-mode");
         settingsPanel.classList.remove("subtool-active");
@@ -4338,7 +4355,23 @@ function enhanceStationInput(input) {
         note.textContent = "Searching stations...";
         try {
             await loadStandardizedStations();
-            const matches = prioritizeRecentStation(stationMatches(raw, standardizedStations.length)).slice(0, 24);
+            let stationResults=prioritizeRecentStation(stationMatches(raw, standardizedStations.length));
+            if(input.id && input.id.startsWith("busShuttle")) {
+                const selectedBus=buildBusRouteSelection();
+                const shuttleInfo=selectedBus?.ok && selectedBus.service==="SHUTTLE" ? SUBWAY_SHUTTLE_CATALOG[selectedBus.base] : null;
+                const manualLine=document.getElementById("busShuttleTrainLine")?.value || "";
+                const targetLine=String(manualLine || shuttleInfo?.line || "").trim().toUpperCase();
+                if(targetLine) {
+                    const targetLines=targetLine.split(/[\/,+& ]+/).map(v=>v.trim()).filter(Boolean);
+                    stationResults=[...stationResults].sort((a,b)=>{
+                        const routesFor=station=>String(station.routes||station.line||"").toUpperCase().split(/[\s,\/;+&-]+/).filter(Boolean);
+                        const aMatch=targetLines.some(line=>routesFor(a).includes(line));
+                        const bMatch=targetLines.some(line=>routesFor(b).includes(line));
+                        return Number(bMatch)-Number(aMatch);
+                    });
+                }
+            }
+            const matches = stationResults.slice(0, 24);
             note.textContent = matches.length ? `${matches.length} match${matches.length === 1 ? "" : "es"}` : "No matching stations.";
             render(matches);
         } catch {
@@ -7612,7 +7645,9 @@ function offlineFieldTimestamp(requestedValue){ return requestedValue || new Dat
 
 const SIGHTING_SUCCESS_DELAY_MS = 3000;
 
+const sightingSaveResetPending = new Set();
 function resetIdentifierAfterSave(system) {
+    sightingSaveResetPending.add(system);
     window.setTimeout(() => {
         if (system === "subway") {
             pendingSighting = null;
@@ -7620,6 +7655,7 @@ function resetIdentifierAfterSave(system) {
             if (box) { box.className = "result hidden"; box.innerHTML = ""; }
             const input = document.getElementById("carNumber");
             if (input) { input.value = ""; input.focus(); }
+            sightingSaveResetPending.delete(system);
             return;
         }
 
@@ -7631,6 +7667,7 @@ function resetIdentifierAfterSave(system) {
             if (box) { box.className = "result hidden"; box.innerHTML = ""; }
             const input = document.getElementById("busNumber");
             if (input) { input.value = ""; input.focus(); }
+            sightingSaveResetPending.delete(system);
             return;
         }
 
@@ -7641,6 +7678,7 @@ function resetIdentifierAfterSave(system) {
             const input = document.getElementById(ids.input);
             if (box) { box.className = "result hidden"; box.innerHTML = ""; }
             if (input) { input.value = ""; input.focus(); }
+            sightingSaveResetPending.delete(system);
         }
     }, SIGHTING_SUCCESS_DELAY_MS);
 }
@@ -7664,7 +7702,25 @@ function sightingSaveSuccessHTML(system, count, line, location) {
     return `${numericCount} ${unitLabel} saved on ${systemPrefix}${lineHTML}${locationText}.`;
 }
 
-async function saveSighting() {
+const activeSightingSaveLocks = new Set();
+async function runSightingSaveOnce(key, saveOperation, resetSystem=key) {
+    // Keep the lock through the success-message/reset window. The save operation
+    // finishes before the form is cleared, so releasing here would allow a second
+    // click on the still-populated form to insert the same sighting again.
+    if(activeSightingSaveLocks.has(key)) return;
+    activeSightingSaveLocks.add(key);
+    try {
+        return await saveOperation();
+    } finally {
+        if(sightingSaveResetPending.has(resetSystem)) {
+            window.setTimeout(() => activeSightingSaveLocks.delete(key), SIGHTING_SUCCESS_DELAY_MS + 100);
+        } else {
+            activeSightingSaveLocks.delete(key);
+        }
+    }
+}
+
+async function saveSightingImplementation() {
     if (!pendingSighting) return;
 
     const status = document.getElementById("sightingStatus");
@@ -7781,6 +7837,7 @@ async function saveSighting() {
     resetIdentifierAfterSave("subway");
 }
 
+async function saveSighting() { return runSightingSaveOnce("subway", saveSightingImplementation); }
 
 function buildFleetShareText(carNumber, fleet, configuration = "") {
     const data = fleetData[fleet];
@@ -10043,26 +10100,48 @@ async function openBusRouteDestinations(route, stopId, stopName, simulated=false
 }
 
 let recentBusStopPriorityCache = { key:"", fetchedAt:0, names:new Set() };
+let recentBusStopPriorityInFlight = null;
+const RECENT_BUS_STOP_EXACT_KEY = "fleetIdentifierRecentBusStopExact";
+function getRecentExactBusStop() {
+    try {
+        const item=JSON.parse(localStorage.getItem(RECENT_BUS_STOP_EXACT_KEY)||"null");
+        if(!item || !item.stopId || !Number.isFinite(Number(item.savedAt)) || Date.now()-Number(item.savedAt)>2*60*1000 || Date.now()<Number(item.savedAt)) return null;
+        return item;
+    } catch { return null; }
+}
+function rememberRecentBusStop(stop, route="") {
+    if(!stop?.stopId) return;
+    try { localStorage.setItem(RECENT_BUS_STOP_EXACT_KEY,JSON.stringify({stopId:String(stop.stopId),name:String(stop.name||""),route:String(route||"").toUpperCase(),savedAt:Date.now()})); } catch {}
+}
 async function getRecentBusStopsForRoute(route) {
     const now=Date.now(), key=String(route||"").toUpperCase();
     if(!key) return new Set();
-    if(recentBusStopPriorityCache.key===key && now-recentBusStopPriorityCache.fetchedAt<10000) return recentBusStopPriorityCache.names;
+    if(recentBusStopPriorityCache.key===key && now-recentBusStopPriorityCache.fetchedAt<10000) {
+        if(recentBusStopPriorityInFlight?.key===key) return recentBusStopPriorityInFlight.promise;
+        return recentBusStopPriorityCache.names;
+    }
     const names=new Set();
-    try {
-        if(!supabaseClient || fiIsOfflineNow()) return names;
-        const cutoff=new Date(now-2*60*1000).toISOString();
-        const {data,error}=await supabaseClient.from(sightingsTableForSystem("bus")).select("station,line,saved_at")
-            .eq("system","bus").eq("line",key).gte("saved_at",cutoff)
-            .lte("saved_at",new Date(now).toISOString()).order("saved_at",{ascending:false}).limit(100);
-        if(error) throw error;
-        (data||[]).forEach(row=>{
-            const name=String(row.station||"").trim(), timestamp=Date.parse(row.saved_at||"");
-            if(name && Number.isFinite(timestamp) && now>=timestamp && now-timestamp<=2*60*1000)
-                names.add(normalizeBusStopSearch(name));
-        });
-    } catch(error) { console.debug("Recent bus-stop priority unavailable:",error); }
     recentBusStopPriorityCache={key,fetchedAt:now,names};
-    return names;
+    const request=(async()=>{
+        try {
+            if(!supabaseClient || fiIsOfflineNow()) return names;
+            const cutoff=new Date(now-2*60*1000).toISOString();
+            const {data,error}=await supabaseClient.from(sightingsTableForSystem("bus")).select("station,line,saved_at")
+                .eq("system","bus").eq("line",key).gte("saved_at",cutoff)
+                .lte("saved_at",new Date(now).toISOString()).order("saved_at",{ascending:false}).limit(100);
+            if(error) throw error;
+            (data||[]).forEach(row=>{
+                const name=String(row.station||"").trim(), timestamp=Date.parse(row.saved_at||"");
+                if(name && Number.isFinite(timestamp) && now>=timestamp && now-timestamp<=2*60*1000)
+                    names.add(normalizeBusStopSearch(name));
+            });
+        } catch(error) { console.debug("Recent bus-stop priority unavailable:",error); }
+        if(recentBusStopPriorityCache.key===key) recentBusStopPriorityCache={key,fetchedAt:Date.now(),names};
+        return names;
+    })();
+    recentBusStopPriorityInFlight={key,promise:request};
+    try { return await request; }
+    finally { if(recentBusStopPriorityInFlight?.promise===request) recentBusStopPriorityInFlight=null; }
 }
 
 async function handleBusLocationInput() {
@@ -10149,11 +10228,16 @@ async function handleBusLocationInput() {
     let matches=stops
         .map((stop,index)=>({stop,index, normalized:normalizeBusStopSearch(stop.name)}))
         .filter(x=>tokens.every(token=>x.normalized.includes(token)));
-    const recentNames=await getRecentBusStopsForRoute(routeSelection.route);
-    if(input.value.trim()!==rawQuery) return;
+    // Render the bundled GTFS results immediately. Recent cloud sightings are
+    // fetched in the background and can reorder the still-open result list.
+    const cachedRecentNames=new Set((recentBusStopPriorityCache.key===String(routeSelection.route||"").toUpperCase() && Date.now()-recentBusStopPriorityCache.fetchedAt<10000)
+        ? recentBusStopPriorityCache.names : []);
+    const localExactRecent=getRecentExactBusStop();
+    if(localExactRecent && (!localExactRecent.route || localExactRecent.route===String(routeSelection.route||"").toUpperCase()) && localExactRecent.name)
+        cachedRecentNames.add(normalizeBusStopSearch(localExactRecent.name));
     matches.sort((a,b)=>{
-        const ar=recentNames.has(normalizeBusStopSearch(a.stop.name))?0:1;
-        const br=recentNames.has(normalizeBusStopSearch(b.stop.name))?0:1;
+        const ar=cachedRecentNames.has(normalizeBusStopSearch(a.stop.name))?0:1;
+        const br=cachedRecentNames.has(normalizeBusStopSearch(b.stop.name))?0:1;
         return ar-br || a.index-b.index;
     });
     matches=matches.slice(0,18).map(x=>x.stop);
@@ -10172,8 +10256,12 @@ async function handleBusLocationInput() {
         b.type="button";
         b.className="bus-stop-result";
         b.setAttribute("role","option");
-        const recentlyLogged=recentNames.has(normalizeBusStopSearch(stop.name));
-        b.innerHTML=`<span><span class="bus-stop-name">${escapeHTML(stop.name)}</span>${recentlyLogged ? '<span class="bus-stop-recent-label">Recently logged on this route</span>' : ''}</span><span class="bus-stop-routes">${stop.routes.slice(0,5).map(route=>busStopRouteBadgeHTML(route,stop)).join("")}</span>`;
+        const recentlyLogged=cachedRecentNames.has(normalizeBusStopSearch(stop.name));
+        const exactRecent=localExactRecent;
+        const exactMatch=Boolean(exactRecent && String(exactRecent.stopId)===String(stop.stopId));
+        b.classList.toggle("bus-stop-recent",recentlyLogged);
+        b.classList.toggle("bus-stop-recent-exact",exactMatch);
+        b.innerHTML=`<span><span class="bus-stop-name">${escapeHTML(stop.name)}</span>${recentlyLogged ? `<span class="bus-stop-recent-label">${exactMatch ? "Just logged — exact stop" : "Recently logged at this stop name"}</span>` : ""}</span><span class="bus-stop-routes">${stop.routes.slice(0,5).map(route=>busStopRouteBadgeHTML(route,stop)).join("")}</span>`;
         b.onclick=()=>{
             selectedBusStop=stop;
             input.value=stop.name;
@@ -10189,6 +10277,11 @@ async function handleBusLocationInput() {
     }
     results.classList.remove("hidden");
     if(note) note.textContent="Select an official stop below. Routes on the right help distinguish stops with the same name.";
+    if(routeSelection.route && (recentBusStopPriorityInFlight?.key===String(routeSelection.route).toUpperCase() || !(recentBusStopPriorityCache.key===String(routeSelection.route).toUpperCase() && Date.now()-recentBusStopPriorityCache.fetchedAt<10000))) {
+        getRecentBusStopsForRoute(routeSelection.route).then(()=>{
+            if(input.value.trim()===rawQuery && !results.classList.contains("hidden")) handleBusLocationInput();
+        }).catch(()=>{});
+    }
 }
 
 document.addEventListener("click", e=>{
@@ -10521,7 +10614,7 @@ function updateBusRoutePreview() {
     }
 }
 
-async function saveBusSighting() {
+async function saveBusSightingImplementation() {
     const status = document.getElementById("busSightingStatus");
     if (!pendingBusSighting) { if(status) status.textContent="Identify a bus first."; return; }
     const selected = pendingBusSighting.testMode
@@ -10560,6 +10653,7 @@ async function saveBusSighting() {
     const payload={ system:"bus", user_id:null, car_number:pendingBusSighting.busNumber, fleet:pendingBusSighting.fleet, line:selected.route, station:location||null, notes:notes||null };
     payload.saved_at=offlineFieldTimestamp(requestedTimestamp.value);
     if (fleetIdentifierTestMode) {
+        if(busLocationMode==="stop") rememberRecentBusStop(selectedBusStop, selected.route);
         saveTestSighting(payload, [String(pendingBusSighting.busNumber)]);
         if(status) status.innerHTML=busSightingSaveSuccessHTML(pendingBusSighting.busNumber, selected.route, location || "TEST Stop Av / Stop St");
         resetIdentifierAfterSave("bus");
@@ -10572,12 +10666,20 @@ async function saveBusSighting() {
     if(error){
         console.error("Could not save bus sighting:",error);
         if(isLikelyNetworkError(error)){
+            if(busLocationMode==="stop") rememberRecentBusStop(selectedBusStop, selected.route);
             queueOfflineSighting({system:"bus",payload});
             if(status) status.textContent="Saved on this device — Pending sync.";
             resetIdentifierAfterSave("bus");
             return;
         }
         if(status) status.textContent="Could not save bus sighting. Please try again."; return;
+    }
+    if(busLocationMode==="stop") {
+        rememberRecentBusStop(selectedBusStop, selected.route);
+        const cacheKey=String(selected.route||"").toUpperCase();
+        const names=new Set(recentBusStopPriorityCache.key===cacheKey ? recentBusStopPriorityCache.names : []);
+        if(selectedBusStop?.name) names.add(normalizeBusStopSearch(selectedBusStop.name));
+        recentBusStopPriorityCache={key:cacheKey,fetchedAt:Date.now(),names};
     }
     if(status) {
         const outside=sightingAssignmentStatus("bus",payload).outside;
@@ -10586,6 +10688,7 @@ async function saveBusSighting() {
     resetIdentifierAfterSave("bus");
 }
 
+async function saveBusSighting() { return runSightingSaveOnce("bus", saveBusSightingImplementation); }
 
 // Phase 5.3F-Q1 — verified railroad fleet-number identification.
 // Passenger EMU ranges are kept explicit so gaps/renumberings are not silently accepted.
@@ -10809,7 +10912,7 @@ function getRailroadPastTimestamp(system) {
     return {ok:true,value:date.toISOString()};
 }
 
-async function saveRailroadSighting(system, vehicleNumber, fleetName, testMode=false) {
+async function saveRailroadSightingImplementation(system, vehicleNumber, fleetName, testMode=false) {
     const status=document.getElementById(`${system}-rail-sighting-status`);
     let line, location;
     if(testMode){
@@ -10865,6 +10968,10 @@ async function saveRailroadSighting(system, vehicleNumber, fleetName, testMode=f
     }
     if(status) status.innerHTML=sightingSaveSuccessHTML(system, 1, line, location);
     resetIdentifierAfterSave(system);
+}
+
+async function saveRailroadSighting(system, vehicleNumber, fleetName, testMode=false) {
+    return runSightingSaveOnce(`rail:${system}`, () => saveRailroadSightingImplementation(system, vehicleNumber, fleetName, testMode), system);
 }
 
 document.getElementById("lirrNumber")?.addEventListener("keydown", e => { if(e.key === "Enter") identifyRailroad("lirr"); });
@@ -11523,11 +11630,10 @@ function updateFocusMode() {
 }
 
 function closeSettingsContentPanels(exceptId = "") {
-    ["accountPanel", "sightingsHubPanel", "myReportsPanel", "searchHistoryPanel", "sessionDiagnostics", "achievementsPanel", "fleetCollectionPanel", "fleetBreakdownPanel", "lineStatsPanel", "depotStatsPanel", "fleetComparisonPanel", "trainsetHistoryPanel", "testTimePanel", "testRecentSightingPanel", "testMyReportsPanel"].forEach(id => {
-        if (id !== exceptId) {
-            document.getElementById(id)?.classList.add("hidden");
-        }
+    ["accountPanel", "sightingsHubPanel", "myReportsPanel", "searchHistoryPanel", "sessionDiagnostics", "achievementsPanel", "fleetCollectionPanel", "fleetBreakdownPanel", "lineStatsPanel", "depotStatsPanel", "fleetComparisonPanel", "trainsetHistoryPanel", "testTimePanel", "testRecentSightingPanel", "testMyReportsPanel", "databaseChangelogPanel"].forEach(id => {
+        if (id !== exceptId) document.getElementById(id)?.classList.add("hidden");
     });
+    if(exceptId!=="databaseChangelogPanel") document.getElementById("databaseFreshnessCard")?.classList.remove("hidden");
 }
 
 const toolsSubtoolPanelIds = [
@@ -13862,6 +13968,7 @@ function databaseChangelogSystemLabel(system) {
 }
 
 function openDatabaseChangelog(system) {
+    closeSettingsContentPanels("databaseChangelogPanel");
     const panel = document.getElementById("databaseChangelogPanel");
     const card = document.getElementById("databaseFreshnessCard");
     const title = document.getElementById("databaseChangelogTitle");
