@@ -1780,29 +1780,11 @@
         font-size: 16px;
         font-weight: 800;
     }
-    .latest-update-beta {
-        display: inline-flex;
-        align-items: center;
-        border: 1px solid #a83d3d;
-        border-radius: 999px;
-        padding: 3px 7px;
-        background: #3a2020;
-        color: #ff7777;
-        font-size: 10px;
-        line-height: 1.2;
-        font-weight: 900;
-        letter-spacing: .06em;
-    }
     .latest-update-card p {
         margin: 0;
         color: var(--fi-muted);
         font-size: 13px;
         line-height: 1.5;
-    }
-    html[data-theme="light"] .latest-update-beta {
-        background: #fff0f0;
-        color: #a32626;
-        border-color: #d99b9b;
     }
 
 </style>
@@ -2191,14 +2173,6 @@
             </div>
         </div>
     </section>
-
-        <section class="latest-update-card" aria-labelledby="latestUpdateTitle">
-            <h3 class="latest-update-heading" id="latestUpdateTitle">
-                <span>Late-Night Awareness</span>
-                <span class="latest-update-beta">BETA</span>
-            </h3>
-            <p>Late-Night Awareness is currently in the BETA phase, so you may encounter bugs or unexpected behavior. Please report any bugs you find using the in-app Report feature.</p>
-        </section>
 
     <div id="databaseFreshnessCard" class="database-freshness-card" aria-label="Fleet database freshness">
         <div class="database-freshness-title">Database freshness</div>
@@ -3868,6 +3842,28 @@ function manualSubwayLateNightStatus(station, line, date) {
 }
 
 async function subwayServiceStatusForStation(station, line, date = new Date()) {
+    // Gray A is the Lefferts Blvd shuttle pattern. Its Euclid–Lefferts route
+    // is a valid assignment at all hours; it operates overnight and is
+    // classified as unusual (not off-route) during daytime.
+    if (String(line || "").trim() === "Gray A") {
+        const decision = manualLateNightRouteDecision(station, "Gray A");
+        const overnight = isSubwayOvernightServiceTime(date);
+        const onRoute = Boolean(decision.allTimeServed);
+        const normalNow = onRoute && overnight;
+        return {
+            manualLateNight: true,
+            known: true,
+            expected: normalNow ? ["Gray A"] : [],
+            unusual: onRoute && !overnight,
+            scheduled: normalNow,
+            stationRouteKnown: true,
+            stationRouteNormal: onRoute,
+            stationLateNightNormal: normalNow,
+            normalLines: subwayStationRouteStatus(station, "Gray A").normalLines,
+            serviceLines: ["Gray A"],
+            routeActive: true
+        };
+    }
     const manualStatus = manualSubwayLateNightStatus(station, line, date);
     if (manualStatus) {
         console.debug("[Late-night manual rules] Authoritative station decision", {
@@ -10170,6 +10166,7 @@ function normalizeBusDestinationRoute(value) {
 }
 function busDestinationFeedSources(route) {
     const wanted=String(route || "").trim().toUpperCase();
+    const baseWanted=wanted.replace(/-(?:SBS|LTD|RUSH)$/i,"");
     const candidates=[
         [BUSCO_BUS_ROUTE_STOPS,"busco"],
         [STATEN_ISLAND_BUS_ROUTE_STOPS,"staten-island"],
@@ -10179,7 +10176,7 @@ function busDestinationFeedSources(route) {
         [BROOKLYN_BUS_ROUTE_STOPS,"brooklyn"]
     ];
     for (const [map,source] of candidates) {
-        if (Object.keys(map || {}).some(key=>key.toUpperCase()===wanted)) return [source];
+        if (Object.keys(map || {}).some(key=>key.toUpperCase()===wanted || key.toUpperCase()===baseWanted)) return [source];
     }
     // Express-route stop lists can combine routes from more than one borough feed.
     if (Object.keys(X_BUS_ROUTE_STOPS || {}).some(key=>key.toUpperCase()===wanted)) return Object.keys(BUS_DESTINATION_FEED_URLS);
@@ -10211,6 +10208,7 @@ async function loadBusDestinationFeed(source) {
         const routes=parseGtfsCsv(routesText), trips=parseGtfsCsv(tripsText), stops=parseGtfsCsv(stopsText);
         const routeNames=new Map(routes.map(r=>[String(r.route_id),String(r.route_short_name || r.route_id)]));
         const stopCoords=new Map(stops.map(st=>[String(st.stop_id),{lat:Number(st.stop_lat),lon:Number(st.stop_lon)}]).filter(([,v])=>Number.isFinite(v.lat)&&Number.isFinite(v.lon)));
+        const stopNames=new Map(stops.map(st=>[String(st.stop_id),String(st.stop_name || "").trim()]));
         const tripById=new Map(trips.map(t=>[String(t.trip_id),{
             route:routeNames.get(String(t.route_id)) || String(t.route_id),
             direction:String(t.direction_id ?? ""),
@@ -10235,7 +10233,7 @@ async function loadBusDestinationFeed(source) {
             stopTimesByTrip.get(tripId).push(row);
         }
         for(const rows of stopTimesByTrip.values()) rows.sort((a,b)=>a.sequence-b.sequence);
-        return {tripById,stopTimesByStop,stopTimesByTrip,stopCoords};
+        return {tripById,stopTimesByStop,stopTimesByTrip,stopCoords,stopNames};
     })();
     busDestinationFeedCache.set(source,promise);
     try { return await promise; } catch(err) { busDestinationFeedCache.delete(source); throw err; }
@@ -10355,35 +10353,119 @@ function rememberRecentBusStop(stop, route="") {
     if(!stop?.stopId) return;
     try { localStorage.setItem(RECENT_BUS_STOP_EXACT_KEY,JSON.stringify({stopId:String(stop.stopId),name:String(stop.name||""),route:String(route||"").toUpperCase(),savedAt:Date.now()})); } catch {}
 }
-async function getRecentBusStopsForRoute(route) {
-    const now=Date.now(), key=String(route||"").toUpperCase();
-    if(!key) return new Set();
-    if(recentBusStopPriorityCache.key===key && now-recentBusStopPriorityCache.fetchedAt<10000) {
-        if(recentBusStopPriorityInFlight?.key===key) return recentBusStopPriorityInFlight.promise;
-        return recentBusStopPriorityCache.names;
-    }
-    const names=new Set();
-    recentBusStopPriorityCache={key,fetchedAt:now,names};
-    const request=(async()=>{
+const RECENT_BUS_STOP_RADIUS_METERS = 100;
+let recentBusSightingsCache = { fetchedAt:0, rows:[] };
+const busStopCoordinateCache = new Map();
+
+function busStopDistanceMeters(a,b) {
+    if (!a || !b) return Infinity;
+    const radians=value=>value*Math.PI/180;
+    const dLat=radians(b.lat-a.lat), dLon=radians(b.lon-a.lon);
+    const lat1=radians(a.lat), lat2=radians(b.lat);
+    const h=Math.sin(dLat/2)**2 + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+    return 6371000*2*Math.atan2(Math.sqrt(h),Math.sqrt(1-h));
+}
+
+async function getBusStopCoordinates(stop) {
+    if (!stop?.stopId || !stop?.name) return [];
+    const cacheKey=`${stop.id||""}|${stop.stopId}|${normalizeBusStopSearch(stop.name)}`;
+    if (busStopCoordinateCache.has(cacheKey)) return busStopCoordinateCache.get(cacheKey);
+    const idPrefix=String(stop.id||"").split(":")[0];
+    const sources=idPrefix && BUS_DESTINATION_FEED_URLS[idPrefix]
+        ? [idPrefix] : Object.keys(BUS_DESTINATION_FEED_URLS);
+    const coords=[];
+    for (const source of sources) {
         try {
-            if(!supabaseClient || fiIsOfflineNow()) return names;
-            const cutoff=new Date(now-2*60*1000).toISOString();
-            const {data,error}=await supabaseClient.from(sightingsTableForSystem("bus")).select("station,line,saved_at")
-                .eq("system","bus").eq("line",key).gte("saved_at",cutoff)
-                .lte("saved_at",new Date(now).toISOString()).order("saved_at",{ascending:false}).limit(100);
-            if(error) throw error;
-            (data||[]).forEach(row=>{
-                const name=String(row.station||"").trim(), timestamp=Date.parse(row.saved_at||"");
-                if(name && Number.isFinite(timestamp) && now>=timestamp && now-timestamp<=2*60*1000)
-                    names.add(normalizeBusStopSearch(name));
-            });
-        } catch(error) { console.debug("Recent bus-stop priority unavailable:",error); }
-        if(recentBusStopPriorityCache.key===key) recentBusStopPriorityCache={key,fetchedAt:Date.now(),names};
+            const feed=await loadBusDestinationFeed(source);
+            const stopId=String(stop.stopId);
+            const name=feed.stopNames?.get(stopId);
+            const point=feed.stopCoords?.get(stopId);
+            if (point && (!name || normalizeBusStopSearch(name)===normalizeBusStopSearch(stop.name))) coords.push(point);
+        } catch(error) {
+            console.debug("Bus stop coordinate lookup skipped:",source,error);
+        }
+    }
+    busStopCoordinateCache.set(cacheKey,coords);
+    return coords;
+}
+
+async function getRecentBusSightingRows() {
+    const now=Date.now();
+    if (now-recentBusSightingsCache.fetchedAt<10000) return recentBusSightingsCache.rows;
+    if (!supabaseClient || fiIsOfflineNow()) return [];
+    try {
+        const cutoff=new Date(now-2*60*1000).toISOString();
+        const {data,error}=await supabaseClient.from(sightingsTableForSystem("bus"))
+            .select("station,line,saved_at").eq("system","bus")
+            .gte("saved_at",cutoff).lte("saved_at",new Date(now).toISOString())
+            .order("saved_at",{ascending:false}).limit(150);
+        if (error) throw error;
+        const rows=(data||[]).filter(row=>{
+            const timestamp=Date.parse(row.saved_at||"");
+            return row.station && Number.isFinite(timestamp) && now>=timestamp && now-timestamp<=2*60*1000;
+        });
+        recentBusSightingsCache={fetchedAt:now,rows};
+        return rows;
+    } catch(error) {
+        console.debug("Recent nearby bus-stop lookup unavailable:",error);
+        return [];
+    }
+}
+
+async function getRecentBusStopsForRoute(route, candidateStops=[]) {
+    const candidates=Array.isArray(candidateStops)?candidateStops:[];
+    const key=`${String(route||"").toUpperCase()}|${candidates.map(stop=>String(stop.stopId||stop.id||"")).join(",")}`;
+    const now=Date.now();
+    if (recentBusStopPriorityCache.key===key && now-recentBusStopPriorityCache.fetchedAt<10000)
+        return recentBusStopPriorityCache.names;
+    const names=new Set();
+    const rows=await getRecentBusSightingRows();
+    if (!rows.length || !candidates.length) {
+        recentBusStopPriorityCache={key,fetchedAt:Date.now(),names};
         return names;
-    })();
-    recentBusStopPriorityInFlight={key,promise:request};
-    try { return await request; }
-    finally { if(recentBusStopPriorityInFlight?.promise===request) recentBusStopPriorityInFlight=null; }
+    }
+    const candidateCoordinates=await Promise.all(candidates.map(getBusStopCoordinates));
+    const candidateNames=new Set(candidates.map(stop=>normalizeBusStopSearch(stop.name)).filter(Boolean));
+    const recentCoordinates=await Promise.all(rows.map(async row=>{
+        const wantedName=normalizeBusStopSearch(row.station);
+        if (!wantedName || !candidateNames.has(wantedName)) return [];
+        const routeName=String(row.line||"").trim();
+        const sources=routeName && routeName.toUpperCase()!=="NIS"
+            ? busDestinationFeedSources(routeName) : Object.keys(BUS_DESTINATION_FEED_URLS);
+        const points=[];
+        for (const source of sources) {
+            try {
+                const feed=await loadBusDestinationFeed(source);
+                for (const [stopId,name] of (feed.stopNames||new Map())) {
+                    if (normalizeBusStopSearch(name)!==wantedName) continue;
+                    const point=feed.stopCoords?.get(stopId);
+                    if (!point) continue;
+                    if (routeName && routeName.toUpperCase()!=="NIS") {
+                        const served=(feed.stopTimesByStop?.get(stopId)||[]).some(item=>
+                            normalizeBusDestinationRoute(feed.tripById?.get(item.tripId)?.route)===normalizeBusDestinationRoute(routeName));
+                        if (!served) continue;
+                    }
+                    points.push(point);
+                }
+            } catch(error) {
+                console.debug("Recent bus stop coordinate lookup skipped:",source,error);
+            }
+        }
+        return points;
+    }));
+    candidates.forEach((candidate,index)=>{
+        const candidateName=normalizeBusStopSearch(candidate.name);
+        if (!candidateName || !candidateCoordinates[index]?.length) return;
+        const nearby=rows.some((row,rowIndex)=>{
+            if (normalizeBusStopSearch(row.station)!==candidateName) return false;
+            return recentCoordinates[rowIndex].some(previousPoint=>
+                candidateCoordinates[index].some(currentPoint=>
+                    busStopDistanceMeters(previousPoint,currentPoint)<=RECENT_BUS_STOP_RADIUS_METERS));
+        });
+        if (nearby) names.add(candidateName);
+    });
+    recentBusStopPriorityCache={key,fetchedAt:Date.now(),names};
+    return names;
 }
 
 async function handleBusLocationInput() {
@@ -10472,7 +10554,8 @@ async function handleBusLocationInput() {
         .filter(x=>tokens.every(token=>x.normalized.includes(token)));
     // Render the bundled GTFS results immediately. Recent cloud sightings are
     // fetched in the background and can reorder the still-open result list.
-    const cachedRecentNames=new Set((recentBusStopPriorityCache.key===String(routeSelection.route||"").toUpperCase() && Date.now()-recentBusStopPriorityCache.fetchedAt<10000)
+    const recentCandidateKey=`${String(routeSelection.route||"").toUpperCase()}|${matches.map(stop=>String(stop.stopId||stop.id||"")).join(",")}`;
+    const cachedRecentNames=new Set((recentBusStopPriorityCache.key===recentCandidateKey && Date.now()-recentBusStopPriorityCache.fetchedAt<10000)
         ? recentBusStopPriorityCache.names : []);
     const localExactRecent=getRecentExactBusStop();
     if(localExactRecent && (!localExactRecent.route || localExactRecent.route===String(routeSelection.route||"").toUpperCase()) && localExactRecent.name)
@@ -10519,10 +10602,14 @@ async function handleBusLocationInput() {
     }
     results.classList.remove("hidden");
     if(note) note.textContent="Select an official stop below. Routes on the right help distinguish stops with the same name.";
-    if(routeSelection.route && (recentBusStopPriorityInFlight?.key===String(routeSelection.route).toUpperCase() || !(recentBusStopPriorityCache.key===String(routeSelection.route).toUpperCase() && Date.now()-recentBusStopPriorityCache.fetchedAt<10000))) {
-        getRecentBusStopsForRoute(routeSelection.route).then(()=>{
-            if(input.value.trim()===rawQuery && !results.classList.contains("hidden")) handleBusLocationInput();
-        }).catch(()=>{});
+    if (matches.length && !(recentBusStopPriorityCache.key===recentCandidateKey && Date.now()-recentBusStopPriorityCache.fetchedAt<10000)) {
+        if (recentBusStopPriorityInFlight?.key!==recentCandidateKey) {
+            const request=getRecentBusStopsForRoute(routeSelection.route,matches).then(()=>{
+                if(input.value.trim()===rawQuery && !results.classList.contains("hidden")) handleBusLocationInput();
+            }).catch(()=>{});
+            recentBusStopPriorityInFlight={key:recentCandidateKey,promise:request};
+            request.finally(()=>{ if(recentBusStopPriorityInFlight?.key===recentCandidateKey) recentBusStopPriorityInFlight=null; });
+        }
     }
 }
 
@@ -10918,10 +11005,10 @@ async function saveBusSightingImplementation() {
     }
     if(busLocationMode==="stop") {
         rememberRecentBusStop(selectedBusStop, selected.route);
-        const cacheKey=String(selected.route||"").toUpperCase();
-        const names=new Set(recentBusStopPriorityCache.key===cacheKey ? recentBusStopPriorityCache.names : []);
-        if(selectedBusStop?.name) names.add(normalizeBusStopSearch(selectedBusStop.name));
-        recentBusStopPriorityCache={key:cacheKey,fetchedAt:Date.now(),names};
+        // Invalidate the cross-route nearby-stop cache so the newly saved
+        // sighting is fetched and compared against the next search.
+        recentBusSightingsCache={fetchedAt:0,rows:[]};
+        recentBusStopPriorityCache={key:"",fetchedAt:0,names:new Set()};
     }
     if(status) {
         const outside=sightingAssignmentStatus("bus",payload).outside;
