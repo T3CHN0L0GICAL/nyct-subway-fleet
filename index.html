@@ -3641,7 +3641,245 @@ function subwayStationRouteStatus(station, line) {
     };
 }
 
+// Authoritative manual late-night service patterns supplied for Fleet Identifier.
+// These rules apply only during the overnight window (11:00 PM–4:59 AM).
+// GTFS remains useful for diagnostics/verification, but it does not override
+// these station-by-station decisions.
+const LATE_NIGHT_SERVICE_RULES = Object.freeze({
+    // A Division
+    "1": { mode: "unchanged" },
+    "2": { mode: "unchanged" },
+    "3": { mode: "allowlist", stops: [
+        "148 St", "145 St", { name: "135 St", requiresAnyRoute: ["2", "3"] },
+        "125 St", { name: "116 St", requiresAnyRoute: ["2", "3"] },
+        "Central Park North-110 St", "96 St", "72 St", "42 St-Times Sq", "34 St-Penn Station"
+    ] },
+    "4": { mode: "modified", add: [
+        { name: "Canal St", requiresAnyRoute: ["6"] },
+        { name: "Spring St", requiresAnyRoute: ["6"] },
+        { name: "Bleecker St", requiresAnyRoute: ["6"] },
+        { name: "Astor Pl", requiresAnyRoute: ["6"] },
+        { name: "23 St-Baruch College", requiresAnyRoute: ["6"] },
+        { name: "28 St", requiresAnyRoute: ["6"] },
+        { name: "33 St", requiresAnyRoute: ["6"] },
+        { name: "51 St", requiresAnyRoute: ["6"] },
+        { name: "68 St-Hunter College", requiresAnyRoute: ["6"] },
+        { name: "77 St", requiresAnyRoute: ["6"] },
+        { name: "96 St", requiresAnyRoute: ["6"] },
+        { name: "103 St", requiresAnyRoute: ["6"] },
+        { name: "110 St", requiresAnyRoute: ["6"] },
+        { name: "116 St", requiresAnyRoute: ["6"] },
+        { name: "Sutter Av-Rutland Rd", requiresAnyRoute: ["3"] },
+        { name: "Saratoga Av", requiresAnyRoute: ["3"] },
+        { name: "Rockaway Av", requiresAnyRoute: ["3"] },
+        { name: "Junius St", requiresAnyRoute: ["3"] },
+        { name: "Pennsylvania Av", requiresAnyRoute: ["3"] },
+        { name: "Van Siclen Av", requiresAnyRoute: ["3"] },
+        { name: "New Lots Av", requiresAnyRoute: ["3"] }
+    ] },
+    "5": { mode: "allowlist", stops: [
+        "Eastchester-Dyre Av", "Baychester Av", "Gun Hill Rd", "Pelham Pkwy",
+        "Morris Park", "E 180 St"
+    ] },
+    "6": { mode: "unchanged" },
+    "7": { mode: "unchanged" },
+    "42 St S": { mode: "none" },
+
+    // B Division
+    "A": { mode: "modified", add: [
+        { name: "163 St-Amsterdam Av", requiresAnyRoute: ["C"] },
+        { name: "155 St", requiresAnyRoute: ["C"] },
+        { name: "135 St", requiresAnyRoute: ["C"] },
+        { name: "116 St", requiresAnyRoute: ["C"] },
+        "Cathedral Pkwy-110 St",
+        { name: "103 St", requiresAnyRoute: ["C"] },
+        { name: "96 St", requiresAnyRoute: ["C"] },
+        { name: "86 St", requiresAnyRoute: ["C"] },
+        { name: "81 St-Museum of Natural History", requiresAnyRoute: ["C"] },
+        { name: "72 St", requiresAnyRoute: ["C"] },
+        { name: "50 St", requiresAnyRoute: ["C"] },
+        { name: "23 St", requiresAnyRoute: ["C"] },
+        { name: "Spring St", requiresAnyRoute: ["C"] },
+        { name: "Lafayette Av", requiresAnyRoute: ["C"] },
+        { name: "Clinton-Washington Avs", requiresAnyRoute: ["C"] },
+        { name: "Franklin Av", requiresAnyRoute: ["C"] },
+        { name: "Kingston-Throop Avs", requiresAnyRoute: ["C"] },
+        { name: "Ralph Av", requiresAnyRoute: ["C"] },
+        { name: "Rockaway Av", requiresAnyRoute: ["C"] },
+        { name: "Liberty Av", requiresAnyRoute: ["C"] },
+        { name: "Van Siclen Av", requiresAnyRoute: ["C"] },
+        { name: "Shepherd Av", requiresAnyRoute: ["C"] }
+    ], exclude: [
+        "Grant Av", "80 St", "88 St", "Rockaway Blvd", "104 St", "111 St",
+        "Ozone Park-Lefferts Blvd", "Beach 90 St", "Beach 98 St", "Beach 105 St",
+        "Rockaway Park-Beach 116 St"
+    ] },
+    "B": { mode: "none" },
+    "C": { mode: "none" },
+    "D": { mode: "modified", add: [
+        { name: "DeKalb Av", borough: "Brooklyn" },
+        { name: "Union St", borough: "Brooklyn" },
+        { name: "4 Av-9 St", borough: "Brooklyn" },
+        { name: "Prospect Av", borough: "Brooklyn" },
+        { name: "25 St", borough: "Brooklyn" }
+    ] },
+    "E": { mode: "modified", add: [
+        { name: "36 St", borough: "Queens" }, "Steinway St", "46 St", "Northern Blvd",
+        "65 St", "Elmhurst Av", "Grand Av-Newtown", "Woodhaven Blvd",
+        "63 Dr-Rego Park", "67 Av", "Briarwood"
+    ] },
+    "F": { mode: "modified", add: [
+        { name: "57 St", borough: "Manhattan", requiresAnyRoute: ["F"] },
+        "Lexington Av-63 St", "Roosevelt Island", "21 St-Queensbridge",
+        { name: "36 St", borough: "Queens" }, "Steinway St", "46 St", "Northern Blvd",
+        "65 St", "Elmhurst Av", "Grand Av-Newtown", "Woodhaven Blvd",
+        "63 Dr-Rego Park", "67 Av"
+    ], exclude: ["5 Av-53 St", "Lexington Av-53rd St"] },
+    "G": { mode: "unchanged" },
+    "J": { mode: "unchanged" },
+    "L": { mode: "unchanged" },
+    "M": { mode: "allowlist", stops: [
+        "Middle Village-Metropolitan Av", "Metropolitan Av", "Fresh Pond Rd", "Forest Av", "Seneca Av",
+        "Knickerbocker Av", "Central Av", { name: "Myrtle Av", requiresAnyRoute: ["J", "Z"] }
+    ] },
+    "N": { mode: "modified", add: [
+        { name: "53 St", borough: "Brooklyn" }, { name: "45 St", borough: "Brooklyn" },
+        { name: "25 St", borough: "Brooklyn" }, { name: "Prospect Av", borough: "Brooklyn" },
+        { name: "Union St", borough: "Brooklyn" }, { name: "DeKalb Av", borough: "Brooklyn" },
+        "Jay St-MetroTech", "Court St", "Whitehall St-South Ferry", "Rector St",
+        "Cortlandt St", "City Hall",
+        { name: "Prince St", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "8 St-NYU", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "23 St", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "28 St", requiresAnyRoute: ["N", "R", "W"] }
+    ] },
+    "Q": { mode: "modified", add: [
+        { name: "Prince St", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "8 St-NYU", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "23 St", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "28 St", requiresAnyRoute: ["N", "R", "W"] },
+        { name: "49 St", requiresAnyRoute: ["N", "R", "W"] }
+    ] },
+    "R": { mode: "allowlist", stops: [
+        "Bay Ridge-95 St",
+        { name: "86 St", borough: "Brooklyn" }, { name: "77 St", borough: "Brooklyn" },
+        { name: "68 St", borough: "Brooklyn" }, { name: "59 St", borough: "Brooklyn" },
+        { name: "53 St", borough: "Brooklyn" }, { name: "45 St", borough: "Brooklyn" },
+        { name: "36 St", borough: "Brooklyn" }, { name: "25 St", borough: "Brooklyn" },
+        "4 Av-9 St", "Prospect Av", "Union St", "Atlantic Av-Barclays Ctr",
+        "DeKalb Av", "Jay St-MetroTech", "Court St", "Whitehall St-South Ferry"
+    ] },
+    "W": { mode: "none" },
+    "Z": { mode: "none" },
+    "Franklin S": { mode: "unchanged" },
+    "Rockaway S": { mode: "unchanged" },
+    "Gray A": { mode: "allowlist", stops: [
+        "Euclid Av", "Grant Av", "80 St", "88 St", "Rockaway Blvd", "104 St",
+        "111 St", "Ozone Park-Lefferts Blvd"
+    ] }
+});
+
+function lateNightStationLabelText(station) {
+    return normalizeStationSearch([
+        station?.stopName, station?.complexName, station?.complexDisplayName,
+        station?.constituentNames
+    ].filter(Boolean).join(" | "));
+}
+
+function lateNightStationEntryMatches(station, entry) {
+    const spec = typeof entry === "string" ? { name: entry } : entry;
+    if (!spec?.name) return false;
+    if (spec.borough) {
+        const actual = String(station?.borough || "").toLowerCase();
+        const expected = String(spec.borough).toLowerCase();
+        const aliases = { q: "queens", b: "brooklyn", bk: "brooklyn", m: "manhattan", bx: "bronx" };
+        if ((aliases[actual] || actual) !== (aliases[expected] || expected)) return false;
+    }
+    if (spec.requiresRoute || spec.requiresAnyRoute) {
+        const stationRoutes = new Set(stationRouteValues(station?.routes, station).map(value => String(value).toUpperCase()));
+        if (spec.requiresRoute && !stationRoutes.has(String(spec.requiresRoute).toUpperCase())) return false;
+        if (Array.isArray(spec.requiresAnyRoute) && !spec.requiresAnyRoute.some(route => stationRoutes.has(String(route).toUpperCase()))) return false;
+    }
+    const needle = normalizeStationSearch(spec.name);
+    return Boolean(needle && lateNightStationLabelText(station).includes(needle));
+}
+
+function lateNightStationListMatches(station, entries) {
+    return Array.isArray(entries) && entries.some(entry => lateNightStationEntryMatches(station, entry));
+}
+
+function manualLateNightRouteDecision(station, route) {
+    const rule = LATE_NIGHT_SERVICE_RULES[route] || { mode: "unchanged" };
+    const stationRoute = subwayStationRouteStatus(station, route);
+    const baseServed = Boolean(stationRoute.normal);
+    const added = lateNightStationListMatches(station, rule.add);
+    const excluded = lateNightStationListMatches(station, rule.exclude);
+
+    if (rule.mode === "none") {
+        return { allTimeServed: baseServed, lateNightServed: false, routeActive: false };
+    }
+    if (rule.mode === "allowlist") {
+        const listed = lateNightStationListMatches(station, rule.stops);
+        // The Gray A is a separately selected Lefferts shuttle pattern. Its
+        // entire defined service is the Euclid–Lefferts branch.
+        return {
+            allTimeServed: route === "Gray A" ? listed : (baseServed || listed),
+            lateNightServed: listed,
+            routeActive: true
+        };
+    }
+
+    const allTimeServed = baseServed || added;
+    const lateNightServed = rule.mode === "unchanged"
+        ? baseServed
+        : (allTimeServed && !excluded);
+    return { allTimeServed, lateNightServed, routeActive: true };
+}
+
+function manualSubwayLateNightStatus(station, line, date) {
+    if (!isSubwayOvernightServiceTime(date)) return null;
+    const rawLine = String(line || "").trim();
+    if (!rawLine || ["NIS", "TEST"].includes(rawLine.toUpperCase())) return null;
+
+    const parts = subwayServiceLineParts(rawLine);
+    const routes = parts.hasVia
+        ? [parts.baseLine, parts.viaLine].filter(Boolean)
+        : [parts.baseLine].filter(Boolean);
+    if (!routes.length) return null;
+
+    const decisions = routes.map(route => manualLateNightRouteDecision(station, route));
+    const allTimeServed = decisions.some(item => item.allTimeServed);
+    const lateNightServed = decisions.some(item => item.lateNightServed);
+    const routeActive = decisions.some(item => item.routeActive);
+
+    return {
+        manualLateNight: true,
+        known: true,
+        expected: lateNightServed ? routes : [],
+        unusual: !routeActive || (allTimeServed && !lateNightServed),
+        scheduled: routeActive,
+        stationRouteKnown: true,
+        stationRouteNormal: allTimeServed,
+        stationLateNightNormal: lateNightServed,
+        normalLines: subwayStationRouteStatus(station, rawLine).normalLines,
+        serviceLines: routes,
+        routeActive
+    };
+}
+
 async function subwayServiceStatusForStation(station, line, date = new Date()) {
+    const manualStatus = manualSubwayLateNightStatus(station, line, date);
+    if (manualStatus) {
+        console.debug("[Late-night manual rules] Authoritative station decision", {
+            line, station: station?.stopName || station?.complexName || "(unknown)",
+            simulatedTime: date instanceof Date ? date.toString() : String(date),
+            allTimeServed: manualStatus.stationRouteNormal,
+            lateNightServed: manualStatus.stationLateNightNormal,
+            routeActive: manualStatus.routeActive,
+            decision: manualStatus.stationLateNightNormal ? "normal" : (manualStatus.stationRouteNormal ? "unusual at this time" : (manualStatus.routeActive ? "off route" : "off route + unusual at this time"))
+        });
+        return manualStatus;
+    }
     const stationRoute = subwayStationRouteStatus(station, line);
     const lineParts = subwayServiceLineParts(line);
     const normalizedLine = lineParts.baseLine;
@@ -4060,18 +4298,17 @@ async function updateSubwayStationScheduleState(station) {
             && isNewLotsBranchStation
             && isOvernightServiceTime;
         const offRoute = usableLine && status.stationRouteKnown && !status.stationRouteNormal
-            && !isNormalOvernightNAtJay
-            && !isNormalOvernight4AtNewLotsBranch;
+            && (status.manualLateNight || (!isNormalOvernightNAtJay && !isNormalOvernight4AtNewLotsBranch));
         // A trains run around the clock on their normal route, so an empty
         // schedule window alone must not flag a normally served A-train stop.
         // For other lines, a confirmed lack of scheduled service is a separate
         // warning from being outside the line's normal station assignment.
         const isRoundTheClockA = String(currentLine).trim().toUpperCase() === "A"
             && status.stationRouteKnown && status.stationRouteNormal;
-        const timeUnusual = usableLine && status.known && !status.scheduled
-            && !isRoundTheClockA
-            && !isNormalOvernightNAtJay
-            && !isNormalOvernight4AtNewLotsBranch;
+        const timeUnusual = usableLine && (status.manualLateNight
+            ? (!status.routeActive || (status.stationRouteNormal && !status.stationLateNightNormal))
+            : (status.known && !status.scheduled && !isRoundTheClockA
+                && !isNormalOvernightNAtJay && !isNormalOvernight4AtNewLotsBranch));
         console.debug("[Late-night alert diagnostic v51] Final warning decision", {
             line: currentLine,
             station: station?.stopName || station?.complexName || station?.name || "(unknown station)",
@@ -4100,7 +4337,7 @@ async function updateSubwayStationScheduleState(station) {
             station: String(station?.stopName || station?.complexName || station?.name || input.value || "Unknown station"),
             simulated_at: date instanceof Date && !Number.isNaN(date.getTime()) ? date.toISOString() : null,
             final_decision: notices.length ? notices.map(n => n.replace(/<[^>]*>/g, "")).join(" · ") : "No service warning",
-            warning_flags: { scheduleKnown: Boolean(status.known), scheduled: Boolean(status.scheduled), offRoute: Boolean(offRoute), timeUnusual: Boolean(timeUnusual), stationRouteKnown: Boolean(status.stationRouteKnown), stationRouteNormal: Boolean(status.stationRouteNormal) },
+            warning_flags: { scheduleKnown: Boolean(status.known), scheduled: Boolean(status.scheduled), offRoute: Boolean(offRoute), timeUnusual: Boolean(timeUnusual), stationRouteKnown: Boolean(status.stationRouteKnown), stationRouteNormal: Boolean(status.stationRouteNormal), stationLateNightNormal: status.manualLateNight ? Boolean(status.stationLateNightNormal) : null, manualLateNightRules: Boolean(status.manualLateNight) },
             decision_type: notices.length ? "warning_shown" : "no_warning"
         };
         if (notices.length) {
@@ -4113,7 +4350,9 @@ async function updateSubwayStationScheduleState(station) {
         }
 
         if (usableLine) {
-            if (offRoute && status.scheduled) {
+            if (status.manualLateNight) {
+                pendingSighting.scheduleStatus = offRoute ? "off_route" : (timeUnusual ? "unusual" : "normal_route");
+            } else if (offRoute && status.scheduled) {
                 pendingSighting.scheduleStatus = "scheduled_exception";
             } else if (offRoute) {
                 pendingSighting.scheduleStatus = "off_route";
@@ -6534,7 +6773,7 @@ function identifyNumeric(number) {
 
 const lineGroups = {
     "A Division": ["1","2","3","4","5","6","7","42 St S"],
-    "B Division": ["A","B","C","D","E","F","G","J","L","M","N","Q","R","W","Z","Franklin S","Rockaway S"],
+    "B Division": ["A","B","C","D","E","F","G","J","L","M","N","Q","R","W","Z","Franklin S","Rockaway S","Gray A"],
     "Staten Island Railway": ["SIR"]
 };
 
@@ -6552,7 +6791,7 @@ function routeBulletClass(line) {
     if (["J","Z"].includes(line)) return "route-jz";
     if (line === "L") return "route-l";
     if (["N","Q","R","W"].includes(line)) return "route-nqrw";
-    if (["42 St S","Franklin S","Rockaway S"].includes(line)) return "route-shuttle";
+    if (["42 St S","Franklin S","Rockaway S","Gray A"].includes(line)) return "route-shuttle";
     if (line === "SIR") return "route-sir";
     return "";
 }
@@ -6561,6 +6800,7 @@ function routeTitle(line) {
     if (line === "42 St S") return "42nd Street Shuttle";
     if (line === "Franklin S") return "Franklin Avenue Shuttle";
     if (line === "Rockaway S") return "Rockaway Park Shuttle";
+    if (line === "Gray A") return "Lefferts Boulevard Shuttle (Gray A)";
     if (line === "SIR") return "Staten Island Railway";
     return `${line} train`;
 }
@@ -6583,6 +6823,7 @@ function lineDisplayHTML(line, interactive = false) {
     if (rawLine === "42 St S") label = "S";
     if (rawLine === "Franklin S") label = `S<span class="shuttle-suffix">F</span>`;
     if (rawLine === "Rockaway S") label = `S<span class="shuttle-suffix">R</span>`;
+    if (rawLine === "Gray A") label = "A";
     if (rawLine === "SIR") label = "SIR";
 
     const bullet = `<span class="route-bullet ${bulletClass}" title="${escapeHTML(routeTitle(rawLine))}" aria-hidden="true">${label}</span>`;
@@ -6622,6 +6863,7 @@ const subwayCurrentLineFleets = {
     "7":["R188"],
     "42 St S":["R62A"],
     "A":["R179","R211A"],
+    "Gray A":["R179","R211A"],
     "B":["R68","R68A","R211A"],
     "C":["R179","R211A"],
     "D":["R68","R211A"],
