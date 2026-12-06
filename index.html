@@ -1787,6 +1787,9 @@
         line-height: 1.5;
     }
 
+
+    .past-sighting-box { min-width:0; max-width:100%; overflow:hidden; }
+    .past-sighting-box input[type="datetime-local"] { display:block; width:100% !important; min-width:0 !important; max-width:100% !important; box-sizing:border-box !important; flex:0 1 auto !important; padding:10px !important; font-size:16px !important; }
 </style>
 <!-- Phase 5.3F-R2B: universal comparison/reports, railroad reverse search, tools-preserving system switch, settings-only diagnostics -->
 </head>
@@ -2609,17 +2612,21 @@ function railroadData(system){ return RAILROAD_GTFS_DATA[system] || null; }
 function railroadRoute(system,id){ return railroadData(system)?.routes.find(r => String(r.id)===String(id)) || null; }
 function railroadBadgeHTML(system,id){ const r=railroadRoute(system,id); if(!r) return ""; return `<span class="rail-route-badge" style="background:${railEsc(r.color)};color:${railEsc(r.textColor)}">${railEsc(r.name)}</span>`; }
 function railroadPickerHostId(system){ return system === "lirr" ? "lirrRailPicker" : "metroNorthRailPicker"; }
+function railroadFacilityOptionsHTML(system){
+  const names=[...new Set((RAILROAD_FLEETS[system]||[]).flatMap(f=>f.facilities||[]))].sort((a,b)=>a.localeCompare(b));
+  return '<option value="">Choose a yard / facility</option>'+names.map(x=>`<option value="${railEsc(x)}">${railEsc(x)}</option>`).join("");
+}
 function renderRailroadPicker(system){
   const data=railroadData(system), host=document.getElementById(railroadPickerHostId(system)); if(!data||!host) return;
   const label=system === "lirr" ? "Branch" : "Line";
-  host.innerHTML=`<div class="rail-form-grid"><div class="rail-route-row"><label class="rail-route-label" for="${system}-rail-route">${label}:</label><select class="rail-route-select" id="${system}-rail-route" onchange="onRailroadRouteChange('${system}')"><option value="">Choose a ${label.toLowerCase()}</option><option value="__NIS__">NIS — Not In Service</option>${data.routes.map(r=>`<option value="${railEsc(r.id)}">${railEsc(r.name)}</option>`).join("")}</select></div><div><label>Location</label><div class="rail-location-mode"><button type="button" id="${system}-rail-mode-station" class="active" onclick="setRailroadLocationMode('${system}','station')">Search stations</button><button type="button" id="${system}-rail-mode-custom" onclick="setRailroadLocationMode('${system}','custom')">Custom location</button></div><div class="rail-station-picker"><input id="${system}-rail-station" class="sighting-station" type="text" autocomplete="off" disabled placeholder="Choose a ${label.toLowerCase()} first" oninput="searchRailroadStations('${system}')" onfocus="searchRailroadStations('${system}')"><div id="${system}-rail-results" class="rail-station-results hidden"></div></div></div></div><div id="${system}-rail-summary" class="rail-selection-summary">Choose a ${label.toLowerCase()} to begin.</div>`;
+  host.innerHTML=`<div class="rail-form-grid"><div class="rail-route-row"><label class="rail-route-label" for="${system}-rail-route">${label}:</label><select class="rail-route-select" id="${system}-rail-route" onchange="onRailroadRouteChange('${system}')"><option value="">Choose a ${label.toLowerCase()}</option><option value="__NIS__">NIS — Not In Service</option>${data.routes.map(r=>`<option value="${railEsc(r.id)}">${railEsc(r.name)}</option>`).join("")}</select></div><div><label>Location</label><div class="rail-location-mode"><button type="button" id="${system}-rail-mode-station" class="active" onclick="setRailroadLocationMode('${system}','station')">Search stations</button><button type="button" id="${system}-rail-mode-custom" onclick="setRailroadLocationMode('${system}','custom')">Custom location</button><button type="button" id="${system}-rail-mode-facility" onclick="setRailroadLocationMode('${system}','facility')">Yard / facility</button></div><div class="rail-station-picker"><input id="${system}-rail-station" class="sighting-station" type="text" autocomplete="off" disabled placeholder="Choose a ${label.toLowerCase()} first" oninput="searchRailroadStations('${system}')" onfocus="searchRailroadStations('${system}')"><div id="${system}-rail-results" class="rail-station-results hidden"></div><select id="${system}-rail-facility" class="hidden" style="width:100%;margin-top:8px;padding:12px;font-size:16px;border-radius:9px;" onchange="updateRailroadSummary('${system}')">${railroadFacilityOptionsHTML(system)}</select></div></div></div><div id="${system}-rail-summary" class="rail-selection-summary">Choose a ${label.toLowerCase()} to begin.</div>`;
 }
-function setRailroadLocationMode(system,mode){ const state=railroadPickerState[system]; state.mode=mode; state.station=null; const input=document.getElementById(`${system}-rail-station`), route=document.getElementById(`${system}-rail-route`)?.value; document.getElementById(`${system}-rail-mode-station`)?.classList.toggle("active",mode==="station"); document.getElementById(`${system}-rail-mode-custom`)?.classList.toggle("active",mode==="custom"); document.getElementById(`${system}-rail-results`)?.classList.add("hidden"); if(!input)return; input.value=""; input.disabled=mode==="station" ? !route : false; input.placeholder=mode==="station" ? (route?"Search stations":"Choose a branch/line first") : "Enter a custom location"; updateRailroadSummary(system); }
-function onRailroadRouteChange(system){ const state=railroadPickerState[system]; state.station=null; const input=document.getElementById(`${system}-rail-station`), route=document.getElementById(`${system}-rail-route`)?.value; if(route==="__NIS__"){state.routeId=route;state.mode="custom";document.getElementById(`${system}-rail-mode-station`)?.classList.remove("active");document.getElementById(`${system}-rail-mode-custom`)?.classList.add("active");if(input){input.value="";input.disabled=false;input.placeholder="Enter location (optional)";}document.getElementById(`${system}-rail-results`)?.classList.add("hidden");const summary=document.getElementById(`${system}-rail-summary`);if(summary)summary.innerHTML="<strong>NIS</strong> · Not In Service";return;} if(input){input.value="";input.disabled=state.mode==="station"?!route:false;input.placeholder=state.mode==="station"?(route?"Search stations":"Choose a branch/line first"):"Enter a custom location";} document.getElementById(`${system}-rail-results`)?.classList.add("hidden"); updateRailroadSummary(system); }
+function setRailroadLocationMode(system,mode){ const state=railroadPickerState[system]; state.mode=mode; state.station=null; const input=document.getElementById(`${system}-rail-station`), route=document.getElementById(`${system}-rail-route`)?.value, facility=document.getElementById(`${system}-rail-facility`); document.getElementById(`${system}-rail-mode-station`)?.classList.toggle("active",mode==="station"); document.getElementById(`${system}-rail-mode-custom`)?.classList.toggle("active",mode==="custom"); document.getElementById(`${system}-rail-mode-facility`)?.classList.toggle("active",mode==="facility"); document.getElementById(`${system}-rail-results`)?.classList.add("hidden"); if(input){input.classList.toggle("hidden",mode==="facility");input.value="";input.disabled=mode==="station" ? !route : mode==="facility"; input.placeholder=mode==="station" ? (route?"Search stations":"Choose a branch/line first") : "Enter a custom location";} if(facility){facility.classList.toggle("hidden",mode!=="facility");facility.value="";} updateRailroadSummary(system); }
+function onRailroadRouteChange(system){ const state=railroadPickerState[system]; state.station=null; const input=document.getElementById(`${system}-rail-station`), facility=document.getElementById(`${system}-rail-facility`), route=document.getElementById(`${system}-rail-route`)?.value; if(route==="__NIS__"){state.routeId=route;state.mode="custom";document.getElementById(`${system}-rail-mode-station`)?.classList.remove("active");document.getElementById(`${system}-rail-mode-custom`)?.classList.add("active");document.getElementById(`${system}-rail-mode-facility`)?.classList.remove("active");if(input){input.classList.remove("hidden");input.value="";input.disabled=false;input.placeholder="Enter location (optional)";}facility?.classList.add("hidden");document.getElementById(`${system}-rail-results`)?.classList.add("hidden");const summary=document.getElementById(`${system}-rail-summary`);if(summary)summary.innerHTML="<strong>NIS</strong> · Not In Service";return;} if(input){input.value="";input.classList.toggle("hidden",state.mode==="facility");input.disabled=state.mode==="station"?!route:state.mode==="facility";input.placeholder=state.mode==="station"?(route?"Search stations":"Choose a branch/line first"):"Enter a custom location";}if(facility){facility.value="";facility.classList.toggle("hidden",state.mode!=="facility");} document.getElementById(`${system}-rail-results`)?.classList.add("hidden"); updateRailroadSummary(system); }
 function normalizeRailSearch(v){ return String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim(); }
 function searchRailroadStations(system){ const data=railroadData(system), state=railroadPickerState[system], results=document.getElementById(`${system}-rail-results`), input=document.getElementById(`${system}-rail-station`), rid=document.getElementById(`${system}-rail-route`)?.value; if(!data||!results||!input||state.mode!=="station"||!rid){results?.classList.add("hidden");return;} const allowed=new Set(data.routeStops[rid]||[]), q=normalizeRailSearch(input.value); const matches=data.stations.filter(s=>allowed.has(s.id)&&(!q||normalizeRailSearch(s.name).includes(q))).slice(0,40); results.innerHTML=matches.length?matches.map(s=>`<button type="button" class="rail-station-result" onclick="selectRailroadStation('${system}','${railEsc(s.id)}')"><span class="rail-station-name">${railEsc(s.name)}</span><span class="rail-route-badges">${s.routes.map(x=>railroadBadgeHTML(system,x)).join("")}</span></button>`).join(""):`<div class="station-picker-empty">No matching station on this ${system==="lirr"?"branch":"line"}.</div>`; results.classList.remove("hidden"); }
 function selectRailroadStation(system,id){ const data=railroadData(system), s=data?.stations.find(x=>String(x.id)===String(id)); if(!s)return; railroadPickerState[system].station=s; const input=document.getElementById(`${system}-rail-station`); if(input)input.value=s.name; document.getElementById(`${system}-rail-results`)?.classList.add("hidden"); updateRailroadSummary(system); }
-function updateRailroadSummary(system){ const rid=document.getElementById(`${system}-rail-route`)?.value, summary=document.getElementById(`${system}-rail-summary`), input=document.getElementById(`${system}-rail-station`), state=railroadPickerState[system], route=railroadRoute(system,rid); if(!summary)return; if(!route){summary.textContent=`Choose a ${system==="lirr"?"branch":"line"} to begin.`;return;} const loc=state.mode==="station"?state.station?.name:(input?.value.trim()||""); summary.innerHTML=`<strong>${railEsc(route.name)}</strong>${loc?` · ${railEsc(loc)}`:" · choose a location"}`; }
+function updateRailroadSummary(system){ const rid=document.getElementById(`${system}-rail-route`)?.value, summary=document.getElementById(`${system}-rail-summary`), input=document.getElementById(`${system}-rail-station`), facility=document.getElementById(`${system}-rail-facility`), state=railroadPickerState[system], route=railroadRoute(system,rid); if(!summary)return; if(!route){summary.textContent=`Choose a ${system==="lirr"?"branch":"line"} to begin.`;return;} const loc=state.mode==="station"?state.station?.name:state.mode==="facility"?(facility?.value||""):(input?.value.trim()||""); summary.innerHTML=`<strong>${railEsc(route.name)}</strong>${loc?` · ${railEsc(loc)}`:" · choose a location"}`; }
 
 const FLEET_SYSTEMS = {
     subway: {
@@ -6914,8 +6921,10 @@ function sightingAssignmentStatus(system,row){
     if(system==="subway") {
         const hasListing=Object.values(subwayCurrentLineFleets).some(fleets=>fleets.includes(fleet));
         if(!hasListing) return {checkable:false,outside:false};
-        const allowed=(subwayCurrentLineFleets[service]||[]).includes(fleet);
-        return {checkable:true,outside:!allowed};
+        const parts=subwayServiceLineParts(service);
+        const serviceLines=parts.hasVia ? [parts.baseLine,parts.viaLine].filter(Boolean) : [parts.baseLine];
+        const allowed=serviceLines.some(route=>(subwayCurrentLineFleets[route]||[]).includes(fleet));
+        return {checkable:true,outside:!allowed,serviceLines};
     }
     if(system==="bus") {
         const allowed=busListedRoutesForVehicle(row?.car_number);
@@ -7973,7 +7982,7 @@ async function saveSightingImplementation() {
     if (status) status.textContent = requestedTimestamp.value ? "Saving past sighting..." : "Saving sighting...";
 
     const notes = document.getElementById("sightingNotes")?.value.trim() || "";
-    const station = document.getElementById("sightingStation")?.value.trim() || "";
+    const station = currentSubwaySightingLocation();
 
     const consistCars = Array.isArray(pendingSighting.consistCars) && pendingSighting.consistCars.length
         ? [...new Set(pendingSighting.consistCars.map(String))]
@@ -7983,13 +7992,13 @@ async function saveSightingImplementation() {
         const requestedTimestamp = getRequestedSightingTimestamp("subwayPastSighting");
         if (!requestedTimestamp.ok) { if (status) status.textContent = requestedTimestamp.message; return; }
         const notes = document.getElementById("sightingNotes")?.value.trim() || "";
-        const station = document.getElementById("sightingStation")?.value.trim() || "";
+        const station = currentSubwaySightingLocation();
         saveTestSighting({
             car_number: pendingSighting.carNumber, fleet: "TEST", line: pendingSighting.line || "TEST",
             station: station || "TEST Station", notes: notes || null, saved_at: offlineFieldTimestamp(requestedTimestamp.value)
         }, consistCars);
         if (status) status.innerHTML = sightingSaveSuccessHTML("subway", consistCars.length, pendingSighting.line || "TEST", station || "TEST Station");
-        rememberRecentStation(document.getElementById("sightingStation"));
+        if(subwaySightingLocationMode==="station") rememberRecentStation(document.getElementById("sightingStation"));
         resetIdentifierAfterSave("subway");
         return;
     }
@@ -8025,7 +8034,7 @@ async function saveSightingImplementation() {
         console.error("Could not save sighting:", error);
         if (isLikelyNetworkError(error)) {
             queueOfflineSighting({system:"subway",payload:sightingPayload,consistCars});
-            rememberRecentStation(document.getElementById("sightingStation"));
+            if(subwaySightingLocationMode==="station") rememberRecentStation(document.getElementById("sightingStation"));
             if(status) status.textContent="Saved on this device — Pending sync.";
             resetIdentifierAfterSave("subway");
             return;
@@ -8065,7 +8074,7 @@ async function saveSightingImplementation() {
     }
 
     refreshAchievementEligibility(session.user);
-    rememberRecentStation(document.getElementById("sightingStation"));
+    if(subwaySightingLocationMode==="station") rememberRecentStation(document.getElementById("sightingStation"));
 
     // Keep the success output visible long enough to read, then return to a clean Identifier.
     resetIdentifierAfterSave("subway");
@@ -9793,6 +9802,8 @@ function busRangeText(ranges) {
 }
 
 async function identifyBus() {
+    busLocationMode="stop";
+    selectedBusStop=null;
     const input = document.getElementById("busNumber")?.value.trim() || "";
     const box = document.getElementById("busResult");
     if (!box) return;
@@ -9847,8 +9858,11 @@ async function identifyBus() {
                     <div class="bus-location-mode" role="group" aria-label="Bus location type">
                         <button id="busStopModeButton" class="active" type="button" onclick="setBusLocationMode('stop')">Search test stop</button>
                         <button id="busCustomModeButton" type="button" onclick="setBusLocationMode('custom')">Custom location</button>
+                        <button id="busFacilityModeButton" type="button" onclick="setBusLocationMode('facility')">Bus depot</button>
                     </div>
                     <input id="busSightingLocation" type="text" maxlength="120" autocomplete="off" placeholder="Search Stop Av / Stop St" oninput="handleBusLocationInput()" onfocus="handleBusLocationInput()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
+                    <div id="busSavedLocationsWrap" class="hidden" style="margin-top:8px;"><label for="busSavedLocationSelect">Saved custom locations</label><select id="busSavedLocationSelect" onchange="chooseSavedBusLocation(this.value)" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"><option value="">Choose a saved location</option></select><button type="button" onclick="saveCurrentBusLocation()" style="margin-top:8px;">Save this location</button><div id="busSavedLocationStatus" class="account-small-note" aria-live="polite"></div></div>
+                    <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML()}</select></div>
                     <div id="busStopSearchNote" class="account-small-note" style="margin-top:6px;">Test mode has one dropdown stop: Stop Av / Stop St.</div>
                     <div id="busStopResults" class="bus-stop-results hidden" role="listbox" aria-label="Matching test bus stops"></div>
                 </div>
@@ -9907,7 +9921,7 @@ async function identifyBus() {
                     <select id="busRoutePrefix" style="box-sizing:border-box;width:100%;min-width:0;padding:12px;font-size:16px;border-radius:9px;" onchange="updateBusRoutePreview()">
                         <option value="">Choose</option>
                         <option value="NIS">NIS</option>
-                        <option value="B">B</option><option value="Q">Q</option><option value="Bx">Bx</option><option value="M">M</option><option value="S">S</option><option value="J">J</option><option value="L">L</option><option value="T">T — Subway Shuttle</option>
+                        <option value="B">B</option><option value="Q">Q</option><option value="Bx">Bx</option><option value="M">M</option><option value="S">S</option><option value="T">T — Shuttle</option>
                         <option value="BM">BM</option><option value="BxM">BxM</option><option value="QM">QM</option><option value="SIM">SIM</option><option value="X">X</option>
                     </select>
                     <div id="busRoutePreview" class="account-small-note" style="margin-top:10px;overflow-wrap:anywhere;">Choose a route prefix and enter a valid route or shuttle identifier.</div>
@@ -9930,8 +9944,11 @@ async function identifyBus() {
                     <button id="busStopModeButton" class="active" type="button" onclick="setBusLocationMode('stop')">Search MTA stops</button>
                     <button id="busCustomModeButton" type="button" onclick="setBusLocationMode('custom')">Custom location</button>
                     <button id="busSubwayStationModeButton" class="hidden" type="button" onclick="setBusLocationMode('subway')">Subway station</button>
+                    <button id="busFacilityModeButton" type="button" onclick="setBusLocationMode('facility')">Bus depot</button>
                 </div>
                 <input id="busSightingLocation" type="text" maxlength="120" disabled autocomplete="off" placeholder="Choose the route above, then search a bus stop" oninput="handleBusLocationInput()" onfocus="handleBusLocationInput()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
+                <div id="busSavedLocationsWrap" class="hidden" style="margin-top:8px;"><label for="busSavedLocationSelect">Saved custom locations</label><select id="busSavedLocationSelect" onchange="chooseSavedBusLocation(this.value)" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"><option value="">Choose a saved location</option></select><button type="button" onclick="saveCurrentBusLocation()" style="margin-top:8px;">Save this location</button><div id="busSavedLocationStatus" class="account-small-note" aria-live="polite"></div></div>
+                <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML()}</select></div>
                 <div id="busStopSearchNote" class="account-small-note" style="margin-top:6px;">Search official MTA bus stops for the selected route, or switch to Custom location for a spot between stops.</div>
                 <div id="busStopResults" class="bus-stop-results hidden" role="listbox" aria-label="Matching bus stops"></div>
                 <div id="busSubwayLocationWrap" class="hidden" style="margin-top:8px;">
@@ -9949,6 +9966,42 @@ async function identifyBus() {
 }
 
 
+
+
+const BUS_SAVED_LOCATIONS_KEY = "fleetIdentifier.savedBusCustomLocations.v1";
+function getSavedBusLocations(){
+    try{
+        const stored=localStorage.getItem(BUS_SAVED_LOCATIONS_KEY);
+        if(stored===null){const starter=["Eastern Pkwy / Prospect Pl"];localStorage.setItem(BUS_SAVED_LOCATIONS_KEY,JSON.stringify(starter));return starter;}
+        const rows=JSON.parse(stored);
+        return Array.isArray(rows)?rows.filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()):[];
+    }catch(_){return [];}
+}
+function renderSavedBusLocations(){
+    const select=document.getElementById("busSavedLocationSelect");if(!select)return;
+    const rows=getSavedBusLocations();
+    select.innerHTML='<option value="">Choose a saved location</option>'+rows.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");
+    select.value="";
+}
+function chooseSavedBusLocation(value){const input=document.getElementById("busSightingLocation");if(input&&value)input.value=value;}
+function saveCurrentBusLocation(){
+    const input=document.getElementById("busSightingLocation"),value=String(input?.value||"").trim(),status=document.getElementById("busSavedLocationStatus");
+    if(!value){if(status)status.textContent="Enter a custom location first.";return;}
+    const rows=getSavedBusLocations();if(!rows.some(x=>x.toLowerCase()===value.toLowerCase()))rows.push(value);
+    try{localStorage.setItem(BUS_SAVED_LOCATIONS_KEY,JSON.stringify(rows));renderSavedBusLocations();const select=document.getElementById("busSavedLocationSelect");if(select)select.value=value;if(status)status.textContent="Location saved on this device.";}
+    catch(_){if(status)status.textContent="Could not save this location in browser storage.";}
+}
+function busDepotOptionsHTML(){return '<option value="">Choose a bus depot</option>'+busDepotDirectory.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");}
+function subwayYardOptionsHTML(){const names=[...Object.keys(SUBWAY_YARD_ASSIGNMENTS),"Clifton Shops"];return '<option value="">Choose a subway yard</option>'+names.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");}
+function setSubwayLocationMode(mode){
+    subwaySightingLocationMode=mode==="yard"?"yard":"station";
+    document.getElementById("subwayStationModeButton")?.classList.toggle("active",subwaySightingLocationMode==="station");
+    document.getElementById("subwayYardModeButton")?.classList.toggle("active",subwaySightingLocationMode==="yard");
+    document.getElementById("sightingStation")?.classList.toggle("hidden",subwaySightingLocationMode!=="station");
+    document.getElementById("sightingYardWrap")?.classList.toggle("hidden",subwaySightingLocationMode!=="yard");
+}
+function currentSubwaySightingLocation(){return subwaySightingLocationMode==="yard"?(document.getElementById("sightingYardSelect")?.value||""):(document.getElementById("sightingStation")?.value.trim()||"");}
+let subwaySightingLocationMode="station";
 
 let busLocationMode = "stop";
 let selectedBusStop = null;
@@ -10029,37 +10082,22 @@ function compareBusStopRoutes(a,b) {
 }
 
 function setBusLocationMode(mode) {
-    const isShuttle=(document.getElementById("busRoutePrefix")?.value || "") === "T";
-    busLocationMode=mode === "custom" ? "custom" : mode === "subway" && isShuttle ? "subway" : "stop";
+    const selected=buildBusRouteSelection();
+    const isShuttle=selected.ok && selected.service==="SHUTTLE";
+    busLocationMode = ["custom","subway","facility"].includes(mode) ? (mode==="subway" && !isShuttle ? "stop" : mode) : "stop";
     selectedBusStop=null;
-    document.getElementById("busStopModeButton")?.classList.toggle("active",busLocationMode==="stop");
-    document.getElementById("busCustomModeButton")?.classList.toggle("active",busLocationMode==="custom");
-    document.getElementById("busSubwayStationModeButton")?.classList.toggle("active",busLocationMode==="subway");
-    const input=document.getElementById("busSightingLocation");
-    const note=document.getElementById("busStopSearchNote");
-    const results=document.getElementById("busStopResults");
-    const subwayWrap=document.getElementById("busSubwayLocationWrap");
-    const modeButtons=document.querySelector("#busSubwayStationModeButton")?.parentElement;
-    if (results) { results.classList.add("hidden"); results.innerHTML=""; }
-    if (subwayWrap) subwayWrap.classList.toggle("hidden",busLocationMode!=="subway");
-    if (modeButtons) modeButtons.classList.toggle("hidden",busLocationMode==="subway");
-    if (input) input.classList.toggle("hidden",busLocationMode==="subway");
-    if (note) note.classList.toggle("hidden",busLocationMode==="subway");
-    if (input) {
-        input.value="";
-        input.disabled=busLocationMode==="subway";
-        input.placeholder=busLocationMode==="custom" ? "Example: E 97th/Foster Av" : isShuttle ? "Search any MTA bus stop" : "Choose the route above, then search a bus stop";
-    }
-    if (note) {
-        note.textContent=busLocationMode==="custom"
-            ? "Enter any location — useful when the bus is between stops, parked, or deadheading."
-            : busLocationMode==="subway"
-                ? "Search and select the subway station where the shuttle was physically spotted."
-                : isShuttle
-                    ? "Shuttle routes can be logged at any official MTA bus stop, or use Custom location or Subway station."
-                    : "Search official stops for the selected route; matching route bullets appear on the right.";
-    }
+    const ids={stop:"busStopModeButton",custom:"busCustomModeButton",subway:"busSubwayStationModeButton",facility:"busFacilityModeButton"};
+    Object.entries(ids).forEach(([key,id])=>document.getElementById(id)?.classList.toggle("active",busLocationMode===key));
+    const input=document.getElementById("busSightingLocation"), note=document.getElementById("busStopSearchNote"), results=document.getElementById("busStopResults");
+    const subwayWrap=document.getElementById("busSubwayLocationWrap"), facilityWrap=document.getElementById("busFacilityLocationWrap"), savedWrap=document.getElementById("busSavedLocationsWrap");
+    if(results){results.classList.add("hidden");results.innerHTML="";}
+    if(subwayWrap) subwayWrap.classList.toggle("hidden",busLocationMode!=="subway");
+    if(facilityWrap) facilityWrap.classList.toggle("hidden",busLocationMode!=="facility");
+    if(savedWrap) savedWrap.classList.toggle("hidden",busLocationMode!=="custom");
+    if(input){input.classList.toggle("hidden",busLocationMode==="subway"||busLocationMode==="facility");input.disabled=busLocationMode==="subway"||busLocationMode==="facility";if(busLocationMode!=="custom")input.value="";input.placeholder=busLocationMode==="custom"?"Example: Eastern Pkwy / Prospect Pl":isShuttle?"Search any MTA bus stop":"Choose the route above, then search a bus stop";}
+    if(note){note.classList.toggle("hidden",busLocationMode==="subway"||busLocationMode==="facility");note.textContent=busLocationMode==="custom"?"Enter a location and save it for quick reuse next time.":isShuttle?"Shuttle routes can be logged at any official MTA bus stop, custom location, subway station, or depot.":"Search official stops for the selected route, or choose a custom location, subway station, or depot.";}
     if(busLocationMode==="subway") initializeBusShuttleStationPickers();
+    if(busLocationMode==="custom") renderSavedBusLocations();
 }
 
 // Phase 5.3F-H: Queens-wide stop/service index generated from the user-provided MTA static GTFS feed.
@@ -10802,11 +10840,13 @@ function rawBusBaseRoute() {
     const raw=(document.getElementById("busRouteNumber")?.value || "").trim().toUpperCase().replace(/\s+/g,"");
     if (!prefix || !raw) return "";
     if (prefix === "T") {
-        const aliasKey=Object.keys(SUBWAY_SHUTTLE_CATALOG).find(key => (SUBWAY_SHUTTLE_CATALOG[key].aliases || []).includes(raw));
+        const directBusKey=Object.keys(BUS_ROUTE_CATALOG).find(key=>key.toUpperCase()===raw);
+        if(directBusKey) return directBusKey;
+        const aliasKey=Object.keys(SUBWAY_SHUTTLE_CATALOG).find(key => (SUBWAY_SHUTTLE_CATALOG[key].aliases || []).some(alias=>String(alias).toUpperCase()===raw));
         if(aliasKey) return aliasKey;
         if (raw === "000") return "T000";
         if (/^T[A-Z0-9]{1,4}$/.test(raw)) return raw;
-        if (/^[A-Z]\d{1,3}$/.test(raw)) return raw;
+        if (/^[A-Z]{1,3}\d{1,3}$/.test(raw)) return raw;
         if (/^\d{1,4}$/.test(raw)) return `T${raw}`;
         return "";
     }
@@ -10846,12 +10886,15 @@ function buildBusRouteSelection() {
     if (!base) return {ok:false,message:"Choose a route prefix and enter a valid route or shuttle identifier."};
     if (prefix === "T") {
         if (base === "T000") return {ok:true,base,service:"SHUTTLE",route:base,shuttleType:"subway"};
-        const shuttleEntry=getSubwayShuttleCatalogEntry(base);
-        if (shuttleEntry) return {ok:true,base:shuttleEntry.key,service:"SHUTTLE",route:shuttleEntry.key,shuttleType:"subway",shuttle:shuttleEntry.shuttle};
         const busEntry=Object.keys(BUS_ROUTE_CATALOG).find(key=>key.toUpperCase()===base.toUpperCase());
         if(busEntry && BUS_ROUTE_CATALOG[busEntry].includes("SHUTTLE"))
-            return {ok:false,message:`${busEntry} is a bus-shuttle route. Choose its bus prefix instead of T.`};
-        return {ok:false,message:"Invalid subway-shuttle route. Enter a recognized subway-shuttle identifier or 000."};
+            return {ok:true,base:busEntry,service:"SHUTTLE",route:busEntry,shuttleType:"bus"};
+        const shuttleEntry=getSubwayShuttleCatalogEntry(base);
+        if (shuttleEntry) return {ok:true,base:shuttleEntry.key,service:"SHUTTLE",route:shuttleEntry.key,shuttleType:"subway",shuttle:shuttleEntry.shuttle};
+        // J/L-prefixed replacement identifiers remain in the T section even
+        // when a particular temporary ID has no catalog description yet.
+        if (/^[JL]\d{1,3}$/.test(base)) return {ok:true,base,service:"SHUTTLE",route:base,shuttleType:"subway",shuttle:null,unlistedShuttle:true};
+        return {ok:false,message:"Invalid shuttle route. Enter a recognized shuttle identifier or 000."};
     }
     const catalogEntry=Object.keys(BUS_ROUTE_CATALOG).find(key=>key.toUpperCase()===base.toUpperCase());
     const allowed=catalogEntry ? BUS_ROUTE_CATALOG[catalogEntry] : null;
@@ -10878,9 +10921,7 @@ const BUS_ROUTE_PLACEHOLDERS = Object.freeze({
     Bx: "Example: 12",
     M: "Example: 15",
     S: "Example: 79",
-    J: "Example: 90",
-    L: "Example: 90 or 92",
-    T: "Example: 366 or 000",
+    T: "Example: 366, B99, J90, L90, or 000",
     BM: "Example: 1",
     BxM: "Example: 1",
     QM: "Example: 2",
@@ -10921,11 +10962,12 @@ function initializeBusShuttleStationPickers() {
 
 function updateBusShuttleFields(isSubwayShuttle) {
     const selected=buildBusRouteSelection();
-    const needsDetails=isSubwayShuttle && selected.base==="T000";
+    const needsDetails=isSubwayShuttle && (selected.base==="T000" || selected.unlistedShuttle);
+    const anyShuttle=selected.ok && selected.service==="SHUTTLE";
     document.getElementById("busShuttleDetails")?.classList.toggle("hidden",!needsDetails);
-    document.getElementById("busSubwayStationModeButton")?.classList.toggle("hidden",!isSubwayShuttle);
-    if(!isSubwayShuttle && busLocationMode==="subway") setBusLocationMode("stop");
-    if(needsDetails || isSubwayShuttle) initializeBusShuttleStationPickers();
+    document.getElementById("busSubwayStationModeButton")?.classList.toggle("hidden",!anyShuttle);
+    if(!anyShuttle && busLocationMode==="subway") setBusLocationMode("stop");
+    if(needsDetails || anyShuttle) initializeBusShuttleStationPickers();
 }
 
 function normalizeShuttleStationName(value) {
@@ -11015,7 +11057,8 @@ function updateBusRoutePreview() {
     if(serviceWrap) serviceWrap.classList.toggle("hidden",prefix==="T" || (selected.ok && selected.service==="SHUTTLE"));
     if(prefix==="T" && selected.ok && numberInput) {
         const typed=String(numberInput.value||"").trim().toUpperCase().replace(/\s+/g,"");
-        const wasAlias=Object.values(SUBWAY_SHUTTLE_CATALOG).some(item=>(item.aliases||[]).includes(typed));
+        const isDirectBusShuttle=Object.keys(BUS_ROUTE_CATALOG).some(key=>key.toUpperCase()===typed && BUS_ROUTE_CATALOG[key].includes("SHUTTLE"));
+        const wasAlias=!isDirectBusShuttle && Object.values(SUBWAY_SHUTTLE_CATALOG).some(item=>(item.aliases||[]).some(alias=>String(alias).toUpperCase()===typed));
         if(wasAlias) numberInput.value=selected.base.slice(1);
     }
     const isShuttle=selected.ok && selected.service === "SHUTTLE";
@@ -11031,7 +11074,7 @@ function updateBusRoutePreview() {
             shuttleHint.classList.remove("hidden");
             if(isSubwayShuttle && knownShuttle) shuttleHint.textContent=`${selected.route}: ${knownShuttle.name}`;
             else if(isSubwayShuttle && selected.base==="T000") shuttleHint.textContent="If the subway-shuttle number is unknown or it has no assigned number, enter 000.";
-            else if(isShuttle && selected.shuttleType==="bus") shuttleHint.textContent=`${selected.route} is a recognized bus-shuttle route. Search any official MTA bus stop for its location.`;
+            else if(isShuttle && selected.shuttleType==="bus") shuttleHint.textContent=`${selected.route} — Bus shuttle`;
             else if(prefix==="T" && String(numberInput?.value || "").trim()) {
                 const typedBase=rawBusBaseRoute();
                 const busKey=Object.keys(BUS_ROUTE_CATALOG).find(key=>key.toUpperCase()===String(typedBase||"").toUpperCase());
@@ -11045,7 +11088,7 @@ function updateBusRoutePreview() {
     if(isSubwayShuttle && knownShuttle?.line && shuttleLineSelect && !shuttleLineSelect.value) shuttleLineSelect.value=knownShuttle.line;
     if (preview) {
         if(isSubwayShuttle) preview.textContent=knownShuttle ? `${selected.route}: ${knownShuttle.name}` : selected.base==="T000" ? "Unnumbered subway-replacement shuttle." : "Subway-replacement shuttle.";
-        else if(isShuttle) preview.textContent=`Bus-shuttle route: ${selected.route}`;
+        else if(isShuttle) preview.textContent=`${selected.route} — Bus shuttle`;
         else if(prefix==="T") preview.textContent=selected.message || "Enter a recognized subway-shuttle identifier or 000.";
         else preview.textContent=selected.ok ? `Route: ${selected.route}` : selected.message;
     }
@@ -11082,18 +11125,20 @@ async function saveBusSightingImplementation() {
     const shuttleToInput=document.getElementById("busShuttleToStation");
     const shuttleFrom=shuttleFromInput?.value.trim() || catalogShuttleFrom;
     const shuttleTo=shuttleToInput?.value.trim() || catalogShuttleTo;
-    const needsManualShuttleDetails=subwayShuttleMode && selected.base==="T000";
+    const needsManualShuttleDetails=subwayShuttleMode && (selected.base==="T000" || selected.unlistedShuttle);
     if(needsManualShuttleDetails && (!shuttleTrainLine || !shuttleFrom || !shuttleTo || !shuttleFromInput?.dataset.stationId || !shuttleToInput?.dataset.stationId)) {
-        if(status) status.textContent="For an unnumbered shuttle, choose the train line and select both endpoint stations from the station search results.";
+        if(status) status.textContent="For this unlisted shuttle, choose the train line and select both endpoint stations from the station search results.";
         return;
     }
     const subwayLocationInput=document.getElementById("busShuttleLocationStation");
     const subwayLocation=subwayLocationInput?.value.trim() || "";
-    if(subwayShuttleMode && busLocationMode==="subway" && (!subwayLocation || !subwayLocationInput?.dataset.stationId)) {
-        if(status) status.textContent="Select the shuttle's sighting location from the subway station search results.";
+    if(busLocationMode==="subway" && (!subwayLocation || !subwayLocationInput?.dataset.stationId)) {
+        if(status) status.textContent="Select the subway station from the search results.";
         return;
     }
-    const location=subwayShuttleMode && busLocationMode==="subway" ? subwayLocation : document.getElementById("busSightingLocation")?.value.trim() || "";
+    const facilityLocation=document.getElementById("busFacilitySelect")?.value || "";
+    if(busLocationMode==="facility" && !facilityLocation){if(status)status.textContent="Choose a bus depot first.";return;}
+    const location=busLocationMode==="subway" ? subwayLocation : busLocationMode==="facility" ? facilityLocation : document.getElementById("busSightingLocation")?.value.trim() || "";
     let notes=userNotes;
     if(subwayShuttleMode) {
         const shuttleDetails=`Subway-replacement shuttle — line ${shuttleTrainLine}; covered segment: ${shuttleFrom} to ${shuttleTo}.`;
@@ -11377,6 +11422,9 @@ async function saveRailroadSightingImplementation(system, vehicleNumber, fleetNa
         if(state.mode==="station"){
             if(!state.station || !(railroadData(system)?.routeStops[rid]||[]).includes(state.station.id)) { if(status) status.textContent="Choose a station from the search results first."; return; }
             location=state.station.name;
+        } else if(state.mode==="facility") {
+            location=document.getElementById(`${system}-rail-facility`)?.value || "";
+            if(!location){if(status)status.textContent="Choose a yard or facility first.";return;}
         } else {
             location=input?.value.trim() || "";
             if(!location){ if(status) status.textContent="Enter a custom location first."; return; }
@@ -11481,6 +11529,7 @@ function openSubwayMapViewer(shortcut) {
 }
 
 async function identify() {
+    subwaySightingLocationMode="station";
     const requestId = ++identifierSearchRequestId;
 
     const input =
@@ -11572,8 +11621,10 @@ if (
 
                 ${consistBuilderHTML()}
 
-                <label for="sightingStation" style="margin-top:12px;">Station (optional)</label>
+                <label style="margin-top:12px;">Location (optional)</label>
+                <div class="bus-location-mode" role="group" aria-label="Subway sighting location type"><button id="subwayStationModeButton" class="active" type="button" onclick="setSubwayLocationMode('station')">Station</button><button id="subwayYardModeButton" type="button" onclick="setSubwayLocationMode('yard')">Yard</button></div>
                 <input id="sightingStation" class="sighting-station" type="text" maxlength="100" autocomplete="off" placeholder="Example: Broadway Junction">
+                <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML()}</select></div>
 
                 <label for="sightingNotes" style="margin-top:12px;">Notes (optional)</label>
                 <textarea id="sightingNotes" class="sighting-notes" maxlength="1000" placeholder="Add notes about this sighting."></textarea>
@@ -11891,8 +11942,10 @@ if (
                 : `<div>Which line did you see car <strong>${input}</strong> on?</div>
                    <div class="line-grid">${lineButtonsHTML(data.division)}</div>`}
 
-            <label for="sightingStation" style="margin-top:12px;">Station (optional)</label>
+            <label style="margin-top:12px;">Location (optional)</label>
+            <div class="bus-location-mode" role="group" aria-label="Subway sighting location type"><button id="subwayStationModeButton" class="active" type="button" onclick="setSubwayLocationMode('station')">Station</button><button id="subwayYardModeButton" type="button" onclick="setSubwayLocationMode('yard')">Yard</button></div>
             <input id="sightingStation" class="sighting-station" type="text" maxlength="100" autocomplete="off" placeholder="Example: Broadway Junction">
+            <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML()}</select></div>
 
             ${pastSightingFieldsHTML("train", "subwayPastSighting")}
 
