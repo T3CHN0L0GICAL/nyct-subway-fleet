@@ -1,4 +1,4 @@
-const CACHE_NAME = "fleet-identifier-5-3h-a";
+const CACHE_NAME = "fleet-identifier-5-4-stable";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -11,44 +11,61 @@ const APP_SHELL = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
   "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"
 ];
+
+const INDEX_URL = new URL("./index.html", self.registration.scope).toString();
+
 self.addEventListener("install", event => {
-  event.waitUntil((async()=>{
-    const cache=await caches.open(CACHE_NAME);
-    await Promise.allSettled(APP_SHELL.map(url=>cache.add(url)));
-    await self.skipWaiting();
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.allSettled(APP_SHELL.map(url => cache.add(url)));
+    // Intentionally do not call skipWaiting(). An updated worker waits until
+    // the current app session has closed, avoiding a mid-sighting takeover.
   })());
 });
+
 self.addEventListener("activate", event => {
-  event.waitUntil((async()=>{
-    const keys=await caches.keys();
-    await Promise.all(keys.filter(k=>k!==CACHE_NAME && k.startsWith("fleet-identifier-")).map(k=>caches.delete(k)));
-    await self.clients.claim();
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter(key => key !== CACHE_NAME && key.startsWith("fleet-identifier-"))
+      .map(key => caches.delete(key)));
+    // No clients.claim(): existing tabs keep their current controller until
+    // they close; the new worker controls the next clean app launch.
   })());
 });
+
 self.addEventListener("fetch", event => {
-  if(event.request.method!=="GET") return;
-  const url=new URL(event.request.url);
-  if(url.hostname.includes("supabase.co")) return; // never cache account/database API traffic
-  if(event.request.mode==="navigate"){
-    event.respondWith((async()=>{
-      try{
-        const fresh=await fetch(event.request);
-        const cache=await caches.open(CACHE_NAME); cache.put("./index.html",fresh.clone());
-        return fresh;
-      }catch(_){
-        return (await caches.match("./index.html")) || (await caches.match("./"));
-      }
-    })()); return;
-  }
-  event.respondWith((async()=>{
-    const cached=await caches.match(event.request);
-    if(cached) return cached;
-    try{
-      const fresh=await fetch(event.request);
-      if(fresh && (fresh.ok || fresh.type==="opaque")){
-        const cache=await caches.open(CACHE_NAME); cache.put(event.request,fresh.clone());
+  const request = event.request;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  // Never cache Supabase auth, database, storage, or Edge Function traffic.
+  if (url.hostname.endsWith("supabase.co")) return;
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const isNavigation = request.mode === "navigate";
+    const cacheKey = isNavigation ? INDEX_URL : request;
+
+    try {
+      // Revalidate app files against the network instead of serving a stale
+      // cache-first copy. Navigation explicitly bypasses the browser HTTP cache.
+      const fresh = await fetch(request, {
+        cache: isNavigation ? "no-store" : "no-cache"
+      });
+
+      if (fresh && (fresh.ok || fresh.type === "opaque")) {
+        event.waitUntil(cache.put(cacheKey, fresh.clone()).catch(() => {}));
       }
       return fresh;
-    }catch(err){ throw err; }
+    } catch (error) {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+      if (isNavigation) {
+        const rootFallback = await cache.match(new URL("./", self.registration.scope).toString());
+        if (rootFallback) return rootFallback;
+      }
+      throw error;
+    }
   })());
 });
