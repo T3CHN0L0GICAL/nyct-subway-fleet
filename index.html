@@ -4599,7 +4599,7 @@ function enhanceStationInput(input) {
             let stationResults=prioritizeRecentStation(stationMatches(raw, standardizedStations.length));
             if(input.id && input.id.startsWith("busShuttle")) {
                 const selectedBus=buildBusRouteSelection();
-                const shuttleInfo=selectedBus?.ok && selectedBus.shuttleType==="subway" ? SUBWAY_SHUTTLE_CATALOG[selectedBus.base] : null;
+                const shuttleInfo=selectedBus?.ok && selectedBus.shuttleType==="subway" ? (selectedBus.shuttle || SUBWAY_SHUTTLE_CATALOG[selectedBus.base]) : null;
                 const manualLine=document.getElementById("busShuttleTrainLine")?.value || "";
                 const targetLine=String(manualLine || shuttleInfo?.line || "").trim().toUpperCase();
                 if(targetLine) {
@@ -8038,7 +8038,7 @@ async function saveSightingImplementation() {
         if (isLikelyNetworkError(error)) {
             queueOfflineSighting({system:"subway",payload:sightingPayload,consistCars});
             if(subwaySightingLocationMode==="station") rememberRecentStation(document.getElementById("sightingStation"));
-            if(status) status.textContent="Saved on this device — Pending sync.";
+            if(status) status.textContent="Saved on this device. Pending sync.";
             resetIdentifierAfterSave("subway");
             return;
         }
@@ -9927,7 +9927,7 @@ async function identifyBus() {
                         <option value="B">B</option><option value="Q">Q</option><option value="Bx">Bx</option><option value="M">M</option><option value="S">S</option><option value="T">T — Shuttle</option>
                         <option value="BM">BM</option><option value="BxM">BxM</option><option value="QM">QM</option><option value="SIM">SIM</option><option value="X">X</option>
                     </select>
-                    <div id="busRoutePreview" class="account-small-note" style="margin-top:10px;overflow-wrap:anywhere;">Choose a route prefix and enter a valid route or shuttle identifier.</div>
+                    <div id="busRoutePreview" class="account-small-note" style="margin-top:10px;overflow-wrap:anywhere;">Choose a route prefix and enter a valid route.</div>
                 </div>
                 <div class="bus-route-entry-cell" style="min-width:0;">
                     <label for="busRouteNumber">Route number / suffix</label>
@@ -10785,13 +10785,13 @@ document.addEventListener("click", e=>{
 // MTA Bus Company routes (including BM/BxM/QM and Bus Company local/limited/SBS/RUSH routes) are now generated from the uploaded Bus Company GTFS feed.
 const BUS_ROUTE_CATALOG = Object.freeze({
     X27:["EXP"], X28:["EXP"], X37:["EXP"], X38:["EXP"],
-    B1:["REG"], B2:["REG"], B3:["REG"], B4:["REG"], B6:["REG","LTD"], B7:["REG"], B8:["REG"], B9:["REG"], B11:["REG"], B12:["REG"], B13:["REG"], B14:["REG"], B15:["REG"], B16:["REG"], B17:["REG"], B20:["REG"], B24:["REG"], B25:["REG"], B26:["REG"], B31:["REG"], B32:["REG"], B35:["REG","LTD"], B36:["REG"], B37:["REG"], B38:["REG","LTD"], B39:["REG"], B41:["REG","LTD"], B42:["REG"], B43:["REG"], B44:["REG","SBS"], B45:["REG"], B46:["REG","SBS"], B47:["REG"], B48:["REG"], B49:["REG","LTD"], B52:["REG"], B54:["REG"], B57:["REG"], B60:["REG"], B61:["REG"], B62:["REG"], B63:["REG"], B64:["REG"], B65:["REG"], B67:["REG"], B68:["REG"], B69:["REG"], B70:["REG"], B74:["REG"], B82:["REG","SBS"], B83:["REG"], B84:["REG"], B90:["SHUTTLE"], B93:["SHUTTLE"], B94:["SHUTTLE"], B96:["SHUTTLE"], B99:["SHUTTLE"], B102:["SHUTTLE"], B106:["SHUTTLE"], B111:["SHUTTLE"], B116:["SHUTTLE"],
-    Q1:["REG"], Q2:["RUSH"], Q3:["REG"], Q4:["RUSH"], Q5:["REG"], Q12:["REG"], Q13:["RUSH"], Q14:["REG"], Q15:["REG"], Q16:["REG"], Q17:["REG"], Q20:["REG"], Q24:["REG"], Q27:["REG","RUSH"], Q29:["REG"], Q30:["RUSH"], Q31:["REG"], Q36:["RUSH"], Q38:["REG"], Q39:["REG"], Q42:["REG"], Q43:["RUSH"], Q44:["SBS"], Q45:["REG"], Q46:["RUSH"], Q48:["RUSH"], Q54:["REG"], Q55:["REG"], Q56:["REG"], Q58:["REG"], Q59:["REG"], Q61:["LTD"], Q67:["REG"], Q75:["RUSH"], Q76:["REG"], Q77:["RUSH"], Q82:["RUSH"], Q83:["REG"], Q84:["RUSH"], Q85:["RUSH"], Q86:["RUSH"], Q87:["RUSH"], Q88:["REG"], Q89:["RUSH"], Q90:["LTD"], Q96:["SHUTTLE"], Q97:["SHUTTLE"], Q98:["LTD"], Q108:["SHUTTLE"], Q109:["SHUTTLE"], Q121:["SHUTTLE"], QM63:["EXP"], QM64:["EXP"], QM68:["EXP"],
+    B1:["REG"], B2:["REG"], B3:["REG"], B4:["REG"], B6:["REG","LTD"], B7:["REG"], B8:["REG"], B9:["REG"], B11:["REG"], B12:["REG"], B13:["REG"], B14:["REG"], B15:["REG"], B16:["REG"], B17:["REG"], B20:["REG"], B24:["REG"], B25:["REG"], B26:["REG"], B31:["REG"], B32:["REG"], B35:["REG","LTD"], B36:["REG"], B37:["REG"], B38:["REG","LTD"], B39:["REG"], B41:["REG","LTD"], B42:["REG"], B43:["REG"], B44:["REG","SBS"], B45:["REG"], B46:["REG","SBS"], B47:["REG"], B48:["REG"], B49:["REG","LTD"], B52:["REG"], B54:["REG"], B57:["REG"], B60:["REG"], B61:["REG"], B62:["REG"], B63:["REG"], B64:["REG"], B65:["REG"], B67:["REG"], B68:["REG"], B69:["REG"], B70:["REG"], B74:["REG"], B82:["REG","SBS"], B83:["REG"], B84:["REG"],         
+    Q1:["REG"], Q2:["RUSH"], Q3:["REG"], Q4:["RUSH"], Q5:["REG"], Q12:["REG"], Q13:["RUSH"], Q14:["REG"], Q15:["REG"], Q16:["REG"], Q17:["REG"], Q20:["REG"], Q24:["REG"], Q27:["REG","RUSH"], Q29:["REG"], Q30:["RUSH"], Q31:["REG"], Q36:["RUSH"], Q38:["REG"], Q39:["REG"], Q42:["REG"], Q43:["RUSH"], Q44:["SBS"], Q45:["REG"], Q46:["RUSH"], Q48:["RUSH"], Q54:["REG"], Q55:["REG"], Q56:["REG"], Q58:["REG"], Q59:["REG"], Q61:["LTD"], Q67:["REG"], Q75:["RUSH"], Q76:["REG"], Q77:["RUSH"], Q82:["RUSH"], Q83:["REG"], Q84:["RUSH"], Q85:["RUSH"], Q86:["RUSH"], Q87:["RUSH"], Q88:["REG"], Q89:["RUSH"], Q90:["LTD"],   Q98:["LTD"],    QM63:["EXP"], QM64:["EXP"], QM68:["EXP"],
     Bx1:["REG"], Bx2:["REG"], Bx3:["REG"], Bx4:["REG"], Bx4A:["REG"], Bx5:["REG"], Bx6:["REG","SBS"], Bx7:["REG"], Bx8:["REG"], Bx9:["REG"], Bx10:["REG"], Bx11:["REG"], Bx12:["REG","SBS"], Bx13:["REG"], Bx15:["REG"], Bx16:["REG"], Bx17:["REG"], Bx18A:["REG"], Bx18B:["REG"], Bx19:["REG"], Bx20:["REG"], Bx21:["REG"], Bx22:["REG"], Bx24:["REG"], Bx25:["REG"], Bx26:["REG"], Bx27:["REG"], Bx28:["REG"], Bx29:["REG"], Bx30:["REG"], Bx31:["REG"], Bx32:["REG"], Bx33:["REG"], Bx34:["REG"], Bx35:["REG"], Bx36:["REG"], Bx38:["REG"], Bx39:["REG"], Bx40:["REG"], Bx41:["REG","SBS"], Bx42:["REG"], Bx46:["REG"],
-        J90:["SHUTTLE"], L90:["SHUTTLE"], L92:["SHUTTLE"], M90:["SHUTTLE"], M1:["REG","LTD"], M2:["REG","LTD"], M3:["REG"], M4:["REG","LTD"], M5:["REG","LTD"], M7:["REG"], M8:["REG"], M9:["REG"], M10:["REG"], M11:["REG"], M12:["REG"], M14A:["SBS"], M14D:["SBS"], M15:["REG","SBS"], M20:["REG"], M21:["REG"], M22:["REG"], M23:["SBS"], M31:["REG"], M34:["SBS"], M34A:["SBS"], M35:["REG"], M42:["REG"], M50:["REG"], M55:["REG"], M57:["REG"], M60:["SBS"], M66:["REG"], M72:["REG"], M79:["SBS"], M86:["SBS"], M96:["REG"], M98:["LTD"], M100:["REG"], M101:["REG","LTD"], M102:["REG"], M103:["REG"], M104:["REG"], M106:["REG"], M116:["REG"], M125:["REG"],
+            M1:["REG","LTD"], M2:["REG","LTD"], M3:["REG"], M4:["REG","LTD"], M5:["REG","LTD"], M7:["REG"], M8:["REG"], M9:["REG"], M10:["REG"], M11:["REG"], M12:["REG"], M14A:["SBS"], M14D:["SBS"], M15:["REG","SBS"], M20:["REG"], M21:["REG"], M22:["REG"], M23:["SBS"], M31:["REG"], M34:["SBS"], M34A:["SBS"], M35:["REG"], M42:["REG"], M50:["REG"], M55:["REG"], M57:["REG"], M60:["SBS"], M66:["REG"], M72:["REG"], M79:["SBS"], M86:["SBS"], M96:["REG"], M98:["LTD"], M100:["REG"], M101:["REG","LTD"], M102:["REG"], M103:["REG"], M104:["REG"], M106:["REG"], M116:["REG"], M125:["REG"],
     S40:["REG"], S42:["REG"], S44:["REG"], S46:["REG"], S48:["REG"], S51:["REG"], S52:["REG"], S53:["REG"], S54:["REG"], S55:["REG"], S56:["REG"], S57:["REG"], S59:["REG"], S61:["REG"], S62:["REG"], S66:["REG"], S74:["REG"], S76:["REG"], S78:["REG"], S79:["SBS"], S81:["LTD"], S84:["LTD"], S86:["LTD"], S89:["LTD"], S90:["LTD"], S91:["LTD"], S92:["LTD"], S93:["REG"], S94:["LTD"], S96:["LTD"], S98:["LTD"], SIM1:["EXP"], SIM1C:["EXP"], SIM2:["EXP"], SIM3:["EXP"], SIM3C:["EXP"], SIM4:["EXP"], SIM4C:["EXP"], SIM5:["EXP"], SIM6:["EXP"], SIM7:["EXP"], SIM8:["EXP"], SIM9:["EXP"], SIM10:["EXP"], SIM11:["EXP"], SIM15:["EXP"], SIM22:["EXP"], SIM23:["EXP"], SIM24:["EXP"], SIM25:["EXP"], SIM26:["EXP"], SIM30:["EXP"], SIM31:["EXP"], SIM32:["EXP"], SIM33:["EXP"], SIM33C:["EXP"], SIM34:["EXP"], SIM35:["EXP"],
     // MTA Bus Company routes/services from uploaded gtfs_busco.zip.
-    B100:["REG"], B103:["LTD"], BM1:["EXP"], BM2:["EXP"], BM3:["EXP"], BM4:["EXP"], BM5:["EXP"], BX92:["SHUTTLE"], BX95:["SHUTTLE"], Bx23:["REG"], BxM1:["EXP"], BxM2:["EXP"], BxM3:["EXP"], BxM4:["EXP"], BxM6:["EXP"], BxM7:["EXP"], BxM8:["EXP"], BxM9:["EXP"], BxM10:["EXP"], BxM11:["EXP"], BxM18:["EXP"], Q6:["REG"], Q7:["REG"], Q8:["REG"], Q9:["RUSH"], Q10:["RUSH"], Q11:["REG"], Q18:["REG"], Q19:["REG"], Q22:["REG"], Q23:["REG"], Q25:["REG"], Q26:["REG"], Q28:["RUSH"], Q32:["REG"], Q33:["REG"], Q35:["RUSH"], Q37:["REG"], Q40:["RUSH"], Q41:["REG"], Q47:["REG"], Q49:["REG"], Q50:["LTD"], Q51:["LTD"], Q52:["SBS"], Q53:["SBS"], Q60:["REG"], Q63:["RUSH"], Q64:["REG"], Q65:["REG"], Q66:["REG"], Q69:["REG"], Q70:["SBS"], Q72:["REG"], Q74:["LTD"], Q80:["REG"], Q100:["LTD"], Q101:["REG"], Q102:["REG"], Q103:["REG"], Q104:["REG"], Q110:["REG"], Q111:["RUSH"], Q112:["REG"], Q113:["LTD"], Q114:["RUSH"], Q115:["REG"], QM1:["EXP"], QM2:["EXP"], QM4:["EXP"], QM5:["EXP"], QM6:["EXP"], QM7:["EXP"], QM8:["EXP"], QM10:["EXP"], QM11:["EXP"], QM12:["EXP"], QM15:["EXP"], QM16:["EXP"], QM17:["EXP"], QM18:["EXP"], QM20:["EXP"], QM21:["EXP"], QM24:["EXP"], QM25:["EXP"], QM31:["EXP"], QM32:["EXP"], QM34:["EXP"], QM35:["EXP"], QM36:["EXP"], QM40:["EXP"], QM42:["EXP"], QM44:["EXP"], QM65:["EXP"]
+    B100:["REG"], B103:["LTD"], BM1:["EXP"], BM2:["EXP"], BM3:["EXP"], BM4:["EXP"], BM5:["EXP"],   Bx23:["REG"], BxM1:["EXP"], BxM2:["EXP"], BxM3:["EXP"], BxM4:["EXP"], BxM6:["EXP"], BxM7:["EXP"], BxM8:["EXP"], BxM9:["EXP"], BxM10:["EXP"], BxM11:["EXP"], BxM18:["EXP"], Q6:["REG"], Q7:["REG"], Q8:["REG"], Q9:["RUSH"], Q10:["RUSH"], Q11:["REG"], Q18:["REG"], Q19:["REG"], Q22:["REG"], Q23:["REG"], Q25:["REG"], Q26:["REG"], Q28:["RUSH"], Q32:["REG"], Q33:["REG"], Q35:["RUSH"], Q37:["REG"], Q40:["RUSH"], Q41:["REG"], Q47:["REG"], Q49:["REG"], Q50:["LTD"], Q51:["LTD"], Q52:["SBS"], Q53:["SBS"], Q60:["REG"], Q63:["RUSH"], Q64:["REG"], Q65:["REG"], Q66:["REG"], Q69:["REG"], Q70:["SBS"], Q72:["REG"], Q74:["LTD"], Q80:["REG"], Q100:["LTD"], Q101:["REG"], Q102:["REG"], Q103:["REG"], Q104:["REG"], Q110:["REG"], Q111:["RUSH"], Q112:["REG"], Q113:["LTD"], Q114:["RUSH"], Q115:["REG"], QM1:["EXP"], QM2:["EXP"], QM4:["EXP"], QM5:["EXP"], QM6:["EXP"], QM7:["EXP"], QM8:["EXP"], QM10:["EXP"], QM11:["EXP"], QM12:["EXP"], QM15:["EXP"], QM16:["EXP"], QM17:["EXP"], QM18:["EXP"], QM20:["EXP"], QM21:["EXP"], QM24:["EXP"], QM25:["EXP"], QM31:["EXP"], QM32:["EXP"], QM34:["EXP"], QM35:["EXP"], QM36:["EXP"], QM40:["EXP"], QM42:["EXP"], QM44:["EXP"], QM65:["EXP"]
 });
 
 const BUS_SERVICE_LABELS = Object.freeze({
@@ -10801,6 +10801,26 @@ const BUS_SERVICE_LABELS = Object.freeze({
 // Subway-replacement shuttle catalog. Keep verified historical/temporary
 // identifiers here, while allowing other temporary identifiers at entry time.
 const SUBWAY_SHUTTLE_CATALOG = Object.freeze({
+    B90:{line:"F",name:"Church Av ↔ Coney Island-Stillwell Av",from:"Church Av",to:"Coney Island-Stillwell Av"},
+    B93:{line:"G",name:"Jay St-MetroTech ↔ Bedford-Nostrand Avs",from:"Jay St-MetroTech",to:"Bedford-Nostrand Avs"},
+    B94:{line:"G",name:"Nassau Av ↔ Court Sq",from:"Nassau Av",to:"Court Sq"},
+    B96:{line:"2",name:"Flatbush Av-Brooklyn College ↔ Franklin Av-Medgar Evers College",from:"Flatbush Av-Brooklyn College",to:"Franklin Av-Medgar Evers College"},
+    B99:{line:"3",name:"Utica Av ↔ New Lots Av",from:"Utica Av",to:"New Lots Av"},
+    B102:{line:"Q",name:"Coney Island-Stillwell Av ↔ Kings Hwy",from:"Coney Island-Stillwell Av",to:"Kings Hwy"},
+    B106:{line:"J",name:"Hewes St ↔ Essex St",from:"Hewes St",to:"Essex St"},
+    B111:{line:"L",name:"Atlantic Av ↔ Myrtle-Wyckoff Avs",from:"Atlantic Av",to:"Myrtle-Wyckoff Avs"},
+    B116:{line:"Q",name:"Atlantic Av-Barclays Center ↔ Prospect Park",from:"Atlantic Av-Barclays Center",to:"Prospect Park"},
+    BX92:{line:"2",name:"135 St ↔ 3 Av-149 St",from:"135 St",to:"3 Av-149 St"},
+    BX95:{line:"4",name:"Kingsbridge Rd ↔ Woodlawn",from:"Kingsbridge Rd",to:"Woodlawn"},
+    L90:{line:"L",name:"Lorimer St ↔ Myrtle-Wyckoff Avs",from:"Lorimer St",to:"Myrtle-Wyckoff Avs"},
+    L91:{line:"L",name:"Broadway Junction ↔ Canarsie-Rockaway Parkway",from:"Broadway Junction",to:"Canarsie-Rockaway Parkway",historical:true},
+    L92:{line:"L",name:"Abingdon Sq – FDR Drive (historical bus corridor)",historical:true},
+    M90:{line:"M",name:"Metropolitan Av ↔ Myrtle-Broadway",from:"Metropolitan Av",to:"Myrtle-Broadway"},
+    Q96:{line:"E",name:"21 St-Queensbridge ↔ Court Sq",from:"21 St-Queensbridge",to:"Court Sq"},
+    Q97:{line:"A",name:"Howard Beach ↔ Far Rockaway",from:"Howard Beach",to:"Far Rockaway"},
+    Q108:{line:"N",name:"39 Av ↔ Queensboro Plaza",from:"39 Av",to:"Queensboro Plaza"},
+    Q109:{line:"A",name:"Howard Beach ↔ Beach 67 St",from:"Howard Beach",to:"Beach 67 St"},
+    Q121:{line:"A",name:"Howard Beach ↔ Far Rockaway",from:"Howard Beach",to:"Far Rockaway"},
     T366:{line:"A",name:"Euclid Av ↔ Howard Beach–JFK Airport",from:"Euclid Av",to:"Howard Beach",historical:true},
     T427:{line:"L",name:"Canarsie-Rockaway Parkway ↔ East 105 St",historical:true},
     J90:{line:"J",name:"Crescent St ↔ Jamaica-Van Wyck",from:"Crescent St",to:"Jamaica-Van Wyck",historical:true},
@@ -10821,7 +10841,7 @@ const SUBWAY_SHUTTLE_CATALOG = Object.freeze({
     T403:{line:"G",name:"Court Sq ↔ Bedford-Nostrand Avs",aliases:["B98"]},
     T410:{line:"M",name:"Metropolitan Av ↔ Marcy Av"},
     T422:{line:"L",name:"Lorimer St ↔ Marcy Av"},
-    T426:{line:"L",name:"Broadway Junction ↔ Canarsie-Rockaway Parkway",aliases:["L90"]},
+    T426:{line:"L",name:"Broadway Junction ↔ Canarsie-Rockaway Parkway",from:"Broadway Junction",to:"Canarsie-Rockaway Parkway"},
     T430:{line:"J",name:"Crescent St ↔ Myrtle Av",aliases:["B104"]},
     T432:{line:"J",name:"Myrtle Av ↔ Essex St"},
     T433:{line:"J",name:"Broadway Junction ↔ Marcy Av",aliases:["B108"]},
@@ -10956,7 +10976,7 @@ function shuttleDetailsHTML() {
     return `<section id="busShuttleDetails" class="bus-shuttle-details hidden">
         <strong>Shuttle route details</strong>
         <div class="bus-shuttle-hint">Choose the train line this shuttle replaces and the subway station at each end. The A ↔ B route will appear beneath the route input.</div>
-        <div style="margin-top:10px;">
+        <div id="busShuttleTrainLineWrap" style="margin-top:10px;">
             <label for="busShuttleTrainLine">Train line being replaced</label>
             <select id="busShuttleTrainLine" onchange="resolveManualShuttleRoute();updateBusRoutePreview()"><option value="">Choose train line</option>${lines}</select>
         </div>
@@ -10977,11 +10997,25 @@ function initializeBusShuttleStationPickers() {
 function updateBusShuttleFields(isSubwayShuttle) {
     const selected=buildBusRouteSelection();
     const anyShuttle=selected.ok && selected.service==="SHUTTLE";
-    const needsDetails=anyShuttle;
-    document.getElementById("busShuttleDetails")?.classList.toggle("hidden",!needsDetails);
+    const known=selected.shuttleType==="subway" ? (selected.shuttle || SUBWAY_SHUTTLE_CATALOG[selected.base] || null) : null;
+    const [knownFrom,knownTo]=known ? shuttleCatalogEndpoints(known) : ["",""];
+    // Catalogued routes with both endpoints are automatic. A known line with
+    // no fixed segment needs endpoint selection; only 000 chooses the line.
+    const needsSegment=anyShuttle && selected.shuttleType==="subway" &&
+        (selected.base==="T000" || (known?.line && !known.historical && (!knownFrom || !knownTo)));
+    const manualLine=selected.base==="T000";
+    const lineWrap=document.getElementById("busShuttleTrainLineWrap");
+    const lineSelect=document.getElementById("busShuttleTrainLine");
+    document.getElementById("busShuttleDetails")?.classList.toggle("hidden",!needsSegment);
     document.getElementById("busSubwayStationModeButton")?.classList.toggle("hidden",!anyShuttle);
+    if(lineWrap) lineWrap.classList.toggle("hidden",!manualLine);
+    if(lineSelect) {
+        if(manualLine) { lineSelect.disabled=false; }
+        else if(needsSegment && known?.line) { lineSelect.value=known.line; lineSelect.disabled=true; }
+        else { lineSelect.disabled=false; }
+    }
     if(!anyShuttle && busLocationMode==="subway") setBusLocationMode("stop");
-    if(needsDetails || anyShuttle) initializeBusShuttleStationPickers();
+    if(needsSegment) initializeBusShuttleStationPickers();
 }
 
 function normalizeShuttleStationName(value) {
@@ -11078,7 +11112,7 @@ function updateBusRoutePreview() {
     const isShuttle=selected.ok && selected.service === "SHUTTLE";
     const isSubwayShuttle=isShuttle && selected.shuttleType==="subway";
     updateBusShuttleFields(isSubwayShuttle);
-    const knownShuttle=isSubwayShuttle ? SUBWAY_SHUTTLE_CATALOG[selected.base] : null;
+    const knownShuttle=isSubwayShuttle ? (selected.shuttle || SUBWAY_SHUTTLE_CATALOG[selected.base]) : null;
     const shuttleHint=document.getElementById("busShuttleNumberHint");
     if(shuttleHint) {
         if(prefix!=="T" && !isShuttle) {
@@ -11086,7 +11120,12 @@ function updateBusRoutePreview() {
             shuttleHint.classList.add("hidden");
         } else {
             shuttleHint.classList.remove("hidden");
-            if(isSubwayShuttle && knownShuttle) shuttleHint.textContent=`${selected.route}: ${knownShuttle.name}`;
+            if(isSubwayShuttle && knownShuttle) {
+                const [knownFrom,knownTo]=shuttleCatalogEndpoints(knownShuttle);
+                shuttleHint.textContent=knownFrom && knownTo
+                    ? `${selected.route}: ${knownShuttle.line} — ${knownFrom} ↔ ${knownTo}`
+                    : `${selected.route}: ${knownShuttle.name}`;
+            }
             else if(isSubwayShuttle && selected.base==="T000") shuttleHint.textContent="If the subway-shuttle number is unknown or it has no assigned number, enter 000.";
             else if(isShuttle && selected.shuttleType==="bus") shuttleHint.textContent=`${selected.route} — Bus shuttle`;
             else if(prefix==="T" && String(numberInput?.value || "").trim()) {
@@ -11099,19 +11138,19 @@ function updateBusRoutePreview() {
         }
     }
     const shuttleLineSelect=document.getElementById("busShuttleTrainLine");
-    if(isSubwayShuttle && knownShuttle?.line && shuttleLineSelect && !shuttleLineSelect.value) shuttleLineSelect.value=knownShuttle.line;
+    if(isSubwayShuttle && knownShuttle?.line && shuttleLineSelect && selected.base!=="T000") { shuttleLineSelect.value=knownShuttle.line; shuttleLineSelect.disabled=true; }
     if (preview) {
-        if(isSubwayShuttle) preview.textContent=knownShuttle ? `${selected.route}: ${knownShuttle.name}` : selected.base==="T000" ? "Unnumbered subway-replacement shuttle." : "Subway-replacement shuttle.";
-        else if(isShuttle) {
-            const shuttleLine=document.getElementById("busShuttleTrainLine")?.value || "";
-            const shuttleFrom=document.getElementById("busShuttleFromStation")?.value.trim() || "";
-            const shuttleTo=document.getElementById("busShuttleToStation")?.value.trim() || "";
-            preview.textContent=shuttleLine && shuttleFrom && shuttleTo
-                ? `${selected.route}: ${shuttleLine} — ${shuttleFrom} ↔ ${shuttleTo}`
-                : `${selected.route}: Select the train line and both subway stations to display the A ↔ B shuttle route.`;
+        const rawNumber=String(numberInput?.value || "").trim();
+        if(!prefix && !rawNumber) preview.textContent="Choose a route prefix and enter a valid route.";
+        else if(!prefix) preview.textContent="Choose a route prefix and enter a valid route.";
+        else if(!rawNumber) preview.textContent=prefix==="T" ? "Enter a valid shuttle route" : "Enter a valid route";
+        else if(prefix==="T" && !selected.ok) preview.textContent="";
+        else if(!selected.ok) {
+            const invalidBase=rawBusBaseRoute() || `${prefix}${rawNumber}`;
+            preview.textContent=`${invalidBase} is not a valid route in the bus database`;
         }
-        else if(prefix==="T") preview.textContent=selected.message || "Enter a recognized subway-shuttle identifier or 000.";
-        else preview.textContent=selected.ok ? `Route: ${selected.route}` : selected.message;
+        else if(isShuttle) preview.textContent="";
+        else preview.textContent=`Route: ${selected.route}`;
     }
     if (location && busLocationMode === "stop") {
         location.disabled=!selected.ok;
@@ -11139,16 +11178,16 @@ async function saveBusSightingImplementation() {
     const userNotes=document.getElementById("busSightingNotes")?.value.trim() || "";
     const shuttleMode=selected.service==="SHUTTLE";
     const subwayShuttleMode=shuttleMode && selected.shuttleType==="subway";
-    const knownShuttleDetails=subwayShuttleMode ? SUBWAY_SHUTTLE_CATALOG[selected.base] : null;
+    const knownShuttleDetails=subwayShuttleMode ? (selected.shuttle || SUBWAY_SHUTTLE_CATALOG[selected.base]) : null;
     const [catalogShuttleFrom,catalogShuttleTo]=knownShuttleDetails ? shuttleCatalogEndpoints(knownShuttleDetails) : ["",""];
     const shuttleTrainLine=document.getElementById("busShuttleTrainLine")?.value || knownShuttleDetails?.line || "";
     const shuttleFromInput=document.getElementById("busShuttleFromStation");
     const shuttleToInput=document.getElementById("busShuttleToStation");
     const shuttleFrom=shuttleFromInput?.value.trim() || catalogShuttleFrom;
     const shuttleTo=shuttleToInput?.value.trim() || catalogShuttleTo;
-    const needsManualShuttleDetails=shuttleMode && (selected.shuttleType==="bus" || selected.base==="T000" || selected.unlistedShuttle);
+    const needsManualShuttleDetails=shuttleMode && subwayShuttleMode && (selected.base==="T000" || (knownShuttleDetails?.line && (!catalogShuttleFrom || !catalogShuttleTo)));
     if(needsManualShuttleDetails && (!shuttleTrainLine || !shuttleFrom || !shuttleTo || !shuttleFromInput?.dataset.stationId || !shuttleToInput?.dataset.stationId)) {
-        if(status) status.textContent="For this shuttle, choose the train line and select both endpoint stations from the station search results.";
+        if(status) status.textContent=selected.base==="T000" ? "Choose the train line and select both endpoint stations from the station search results." : "Select both endpoint stations for this shuttle from the station search results.";
         return;
     }
     const subwayLocationInput=document.getElementById("busShuttleLocationStation");
@@ -11183,7 +11222,7 @@ async function saveBusSightingImplementation() {
         if(isLikelyNetworkError(error)){
             if(busLocationMode==="stop") rememberRecentBusStop(selectedBusStop, selected.route);
             queueOfflineSighting({system:"bus",payload});
-            if(status) status.textContent="Saved on this device — Pending sync.";
+            if(status) status.textContent="Saved on this device. Pending sync.";
             resetIdentifierAfterSave("bus");
             return;
         }
@@ -11472,7 +11511,7 @@ async function saveRailroadSightingImplementation(system, vehicleNumber, fleetNa
         console.error("Could not save railroad sighting:",error);
         if(isLikelyNetworkError(error)){
             queueOfflineSighting({system,payload});
-            if(status) status.textContent="Saved on this device — Pending sync.";
+            if(status) status.textContent="Saved on this device. Pending sync.";
             resetIdentifierAfterSave(system);
             return;
         }
