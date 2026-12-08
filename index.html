@@ -1921,8 +1921,8 @@
                 <span class="express-awareness-warning-badge">Recently added · Not fully operational</span>
             </div>
             <div>
-                <span class="route-bullet route-456 route-diamond" aria-label="Diamond 6">6</span>
-                <span class="route-bullet route-7 route-diamond" aria-label="Diamond 7">7</span>
+                <span class="route-bullet route-456 route-diamond" aria-label="Diamond 6">6</span>,
+                <span class="route-bullet route-7 route-diamond" aria-label="Diamond 7">7</span>, and
                 <span class="route-bullet route-bdfm route-diamond" aria-label="Diamond F">F</span>
                 have recently been added to Fleet Identifier. Their routing, station search, late-night awareness, and off-route awareness are still being developed and may not work as expected.
             </div>
@@ -3327,23 +3327,6 @@ function gtfsDateKey(date) {
     return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, "0")}${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function gtfsActiveServices(feed, date) {
-    const key = gtfsDateKey(date);
-    const dayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-    const active = new Set();
-    for (const row of feed.calendar) {
-        if (key >= row.start_date && key <= row.end_date && row[dayNames[date.getDay()]] === "1") {
-            active.add(row.service_id);
-        }
-    }
-    for (const row of feed.calendarDates) {
-        if (row.date !== key) continue;
-        if (row.exception_type === "1") active.add(row.service_id);
-        else if (row.exception_type === "2") active.delete(row.service_id);
-    }
-    return active;
-}
-
 async function scanSubwayGtfsStopTimesInWorker(stopTimesText, tripsById, stopIds) {
     const scanOnMainThread = () => {
         const stopSet=new Set(stopIds), rows=[];
@@ -3357,20 +3340,37 @@ async function scanSubwayGtfsStopTimesInWorker(stopTimesText, tripsById, stopIds
             const rawLine=stopTimesText.slice(cursor,newline).replace(/\r$/,"");cursor=newline+1;if(!rawLine)continue;
             const values=parseGtfsCsvLine(rawLine),trip=tripsById.get(values[col.trip_id]);if(!trip)continue;
             const stopId=values[col.stop_id]||"";if(!trip.isSelectedLine&&!stopSet.has(stopId))continue;
-            for(const dateKey of trip.activeDateKeys) rows.push({service_date:`${dateKey}T00:00:00.000`,service_code:"",trip_line:trip.routeName,line:trip.routeName,gtfs_stop_id:stopId,arrival_time:values[col.arrival_time]||"",departure_time:values[col.departure_time]||"",date_difference:"0",revenue_service:"1"});
+            for(const dateKey of trip.activeDateKeys) rows.push({
+                service_date:`${dateKey}T00:00:00.000`,service_code:"",
+                trip_id:values[col.trip_id]||"",stop_sequence:Number(values[col.stop_sequence]||0),
+                direction_id:trip.directionId||"",trip_headsign:trip.headsign||"",
+                trip_line:trip.routeName,line:trip.routeName,gtfs_stop_id:stopId,
+                arrival_time:values[col.arrival_time]||"",departure_time:values[col.departure_time]||"",
+                date_difference:"0",revenue_service:"1"
+            });
         }
         return rows;
     };
     if(typeof Worker!=="function"||typeof Blob!=="function"||!URL?.createObjectURL) return scanOnMainThread();
     const workerSource=`
       function csvLine(line){const row=[];let field="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(quoted){if(ch==='"'&&line[i+1]==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}else if(ch==='"'&&field==='')quoted=true;else if(ch===','){row.push(field);field='';}else field+=ch;}row.push(field.replace(/\\r$/,''));return row;}
-      self.onmessage=(event)=>{try{const {stopTimesText,tripsById,stopIds}=event.data;const firstNewline=stopTimesText.indexOf('\\n');const headers=csvLine(stopTimesText.slice(0,firstNewline).replace(/^\\uFEFF/,'')).map(v=>String(v??'').trim());const col=Object.fromEntries(headers.map((h,i)=>[h,i]));if(col.trip_id==null||col.stop_id==null)throw new Error('The subway GTFS stop-time table has an unexpected format.');const stopSet=new Set(stopIds),rows=[];let cursor=firstNewline+1;while(cursor<stopTimesText.length){let newline=stopTimesText.indexOf('\\n',cursor);if(newline<0)newline=stopTimesText.length;const rawLine=stopTimesText.slice(cursor,newline).replace(/\\r$/,'');cursor=newline+1;if(!rawLine)continue;const values=csvLine(rawLine),trip=tripsById.get(values[col.trip_id]);if(!trip)continue;const stopId=values[col.stop_id]||'';if(!trip.isSelectedLine&&!stopSet.has(stopId))continue;for(const dateKey of trip.activeDateKeys)rows.push({service_date:dateKey+'T00:00:00.000',service_code:'',trip_line:trip.routeName,line:trip.routeName,gtfs_stop_id:stopId,arrival_time:values[col.arrival_time]||'',departure_time:values[col.departure_time]||'',date_difference:'0',revenue_service:'1'});}self.postMessage({ok:true,rows});}catch(error){self.postMessage({ok:false,error:String(error&&error.message||error)});}};
+      self.onmessage=(event)=>{try{const {stopTimesText,tripsById,stopIds}=event.data;const firstNewline=stopTimesText.indexOf('\\n');const headers=csvLine(stopTimesText.slice(0,firstNewline).replace(/^\\uFEFF/,'')).map(v=>String(v??'').trim());const col=Object.fromEntries(headers.map((h,i)=>[h,i]));if(col.trip_id==null||col.stop_id==null)throw new Error('The subway GTFS stop-time table has an unexpected format.');const stopSet=new Set(stopIds),rows=[];let cursor=firstNewline+1;while(cursor<stopTimesText.length){let newline=stopTimesText.indexOf('\\n',cursor);if(newline<0)newline=stopTimesText.length;const rawLine=stopTimesText.slice(cursor,newline).replace(/\\r$/,'');cursor=newline+1;if(!rawLine)continue;const values=csvLine(rawLine),trip=tripsById.get(values[col.trip_id]);if(!trip)continue;const stopId=values[col.stop_id]||'';if(!trip.isSelectedLine&&!stopSet.has(stopId))continue;for(const dateKey of trip.activeDateKeys)rows.push({service_date:dateKey+'T00:00:00.000',service_code:'',trip_id:values[col.trip_id]||'',stop_sequence:Number(values[col.stop_sequence]||0),direction_id:trip.directionId||'',trip_headsign:trip.headsign||'',trip_line:trip.routeName,line:trip.routeName,gtfs_stop_id:stopId,arrival_time:values[col.arrival_time]||'',departure_time:values[col.departure_time]||'',date_difference:'0',revenue_service:'1'});}self.postMessage({ok:true,rows});}catch(error){self.postMessage({ok:false,error:String(error&&error.message||error)});}};
     `;
     let worker,objectUrl;
     try{
         objectUrl=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));worker=new Worker(objectUrl);
-        return await new Promise((resolve,reject)=>{let settled=false;const finish=(fn,value)=>{if(settled)return;settled=true;worker.terminate();URL.revokeObjectURL(objectUrl);fn(value);};worker.onmessage=e=>e.data?.ok?finish(resolve,e.data.rows):finish(reject,new Error(e.data?.error||"Subway GTFS worker failed."));worker.onerror=e=>{e.preventDefault?.();finish(reject,new Error(e.message||"Subway GTFS worker failed."));};worker.postMessage({stopTimesText,tripsById,stopIds});});
-    }catch(error){if(worker)worker.terminate();if(objectUrl)URL.revokeObjectURL(objectUrl);console.warn("[Subway GTFS] Worker unavailable; using compatibility parser:",error);return scanOnMainThread();}
+        return await new Promise((resolve,reject)=>{
+            let settled=false;
+            const finish=(fn,value)=>{if(settled)return;settled=true;worker.terminate();URL.revokeObjectURL(objectUrl);fn(value);};
+            worker.onmessage=e=>e.data?.ok?finish(resolve,e.data.rows):finish(reject,new Error(e.data?.error||"Subway GTFS worker failed."));
+            worker.onerror=e=>{e.preventDefault?.();finish(reject,new Error(e.message||"Subway GTFS worker failed."));};
+            worker.postMessage({stopTimesText,tripsById,stopIds});
+        });
+    }catch(error){
+        if(worker)worker.terminate();if(objectUrl)URL.revokeObjectURL(objectUrl);
+        console.warn("[Subway GTFS] Worker unavailable; using compatibility parser:",error);
+        return scanOnMainThread();
+    }
 }
 
 async function fetchGtfsRowsForSelection(station, line, date) {
@@ -3378,6 +3378,9 @@ async function fetchGtfsRowsForSelection(station, line, date) {
     const parts = subwayServiceLineParts(line || "");
     const selectedLines = [...new Set([parts.baseLine, parts.viaLine].filter(Boolean).map(subwayBaseServiceRoute))];
     const stopIds = station ? subwayScheduleStationIds(station) : [];
+    if(!parts.hasVia && ["6X","7X","FX"].includes(String(parts.baseLine||"").trim().toUpperCase())) {
+        return fetchDiamondExpressScheduleRows(parts.baseLine,date,stopIds);
+    }
     if (!selectedLines.length && !stopIds.length) return null;
     const dateOffsets = [-1, 0, 1].map(offset => {
         const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -3413,7 +3416,11 @@ async function fetchGtfsRowsForSelection(station, line, date) {
                 if (services.has(trip.service_id)) activeDateKeys.push(subwayScheduleDateKey(dateOffsets[i]));
             });
             if (!activeDateKeys.length) continue;
-            tripsById.set(trip.trip_id, { routeName, activeDateKeys, isSelectedLine });
+            tripsById.set(trip.trip_id, {
+                routeName, activeDateKeys, isSelectedLine,
+                directionId:String(trip.direction_id||""),
+                headsign:String(trip.trip_headsign||"")
+            });
         }
 
         // The full subway stop_times table can be very large. Filter it away
@@ -3572,6 +3579,8 @@ async function diagnoseSubwayScheduleFilters(line, lines, serviceDateStart, serv
 async function fetchSubwayLineScheduleRows(line, date) {
     const rows = await fetchGtfsRowsForSelection(null, line, date);
     if (!Array.isArray(rows)) return rows;
+    const variant=String(line||"").trim().toUpperCase();
+    if(["6X","7X","FX"].includes(variant)) return rows.filter(row=>String(row.trip_line||"").trim().toUpperCase()===variant);
     const parts = subwayServiceLineParts(line);
     const selected = new Set([parts.baseLine, parts.viaLine].filter(Boolean).map(subwayBaseServiceRoute));
     return rows.filter(row => selected.has(String(row.line || "")));
@@ -3656,6 +3665,159 @@ function subwayBaseServiceRoute(line) {
     return ({ "6X":"6", "7X":"7", "FX":"F" })[normalized.toUpperCase()] || normalized;
 }
 
+function diamondExpressStationLabel(station) {
+    return normalizeStationSearch([
+        station?.stopName,station?.complexName,station?.complexDisplayName,
+        station?.constituentNames,station?.name
+    ].filter(Boolean).join(" | "));
+}
+
+function diamondExpressSkippedStation(station, variant) {
+    const label=diamondExpressStationLabel(station);
+    if(!label) return false;
+    const patterns={
+        "6X":["CASTLE HILL AV","ZEREGA AV","WESTCHESTER SQ","MIDDLETOWN RD","BUHRE AV"],
+        "7X":["111 ST","103 ST CORONA PLAZA","90 ST ELMHURST AV","82 ST JACKSON HTS","74 ST BROADWAY","69 ST","52 ST","46 ST BLISS ST","40 ST LOWERY ST","33 ST RAWSON ST"],
+        "FX":["FORT HAMILTON PKWY","15 ST PROSPECT PARK","4 AV 9 ST","SMITH 9 STS","CARROLL ST","BERGEN ST"]
+    };
+    return (patterns[String(variant||"").toUpperCase()]||[]).some(name=>label.includes(normalizeStationSearch(name)));
+}
+
+// Use active trips from the current supplemented subway GTFS feed. The NY Open
+// Data schedule export has incomplete service-date coverage, so diamond trip
+// variants are identified from their actual stop sequences instead.
+const DIAMOND_EXPRESS_SCHEDULE_CACHE=new Map();
+const DIAMOND_EXPRESS_PATTERN_CACHE=new Map();
+const DIAMOND_EXPRESS_PATTERN_SPECS={
+    "6X":{
+        base:"6",
+        required:[
+            {label:"Parkchester",aliases:["PARKCHESTER"]},
+            {label:"3 Av–138 St",aliases:["3 AV 138 ST"]}
+        ],
+        forbidden:[
+            {label:"Castle Hill Av",aliases:["CASTLE HILL AV"]},
+            {label:"Zerega Av",aliases:["ZEREGA AV"]},
+            {label:"Westchester Sq",aliases:["WESTCHESTER SQ"]},
+            {label:"Middletown Rd",aliases:["MIDDLETOWN RD"]},
+            {label:"Buhre Av",aliases:["BUHRE AV"]}
+        ]
+    },
+    "7X":{
+        base:"7",
+        required:[
+            {label:"Flushing–Main St",aliases:["FLUSHING MAIN ST"]},
+            {label:"Mets–Willets Point",aliases:["METS WILLETS POINT"]},
+            {label:"Junction Blvd",aliases:["JUNCTION BLVD"]},
+            {label:"61 St–Woodside",aliases:["61 ST WOODSIDE"]},
+            {label:"Queensboro Plaza",aliases:["QUEENSBORO PLAZA"]}
+        ],
+        // These three are reliable discriminators from local 7 trips. Other
+        // temporary skip patterns are represented by the active GTFS feed.
+        forbidden:[
+            {label:"46 St–Bliss St",aliases:["46 ST BLISS ST"]},
+            {label:"40 St–Lowery St",aliases:["40 ST LOWERY ST","40 ST"]},
+            {label:"33 St–Rawson St",aliases:["33 ST RAWSON ST"]}
+        ]
+    },
+    "FX":{
+        base:"F",
+        required:[
+            {label:"Church Av",aliases:["CHURCH AV"]},
+            {label:"Jay St–MetroTech",aliases:["JAY ST METROTECH","JAY ST"]}
+        ],
+        forbidden:[
+            {label:"Fort Hamilton Pkwy",aliases:["FORT HAMILTON PKWY"]},
+            {label:"15 St–Prospect Park",aliases:["15 ST PROSPECT PARK"]},
+            {label:"4 Av–9 St",aliases:["4 AV 9 ST"]},
+            {label:"Smith–9 Sts",aliases:["SMITH 9 STS"]},
+            {label:"Carroll St",aliases:["CARROLL ST"]},
+            {label:"Bergen St",aliases:["BERGEN ST"]}
+        ]
+    }
+};
+
+function diamondExpressPatternStopIds(variant) {
+    const key=String(variant||"").trim().toUpperCase();
+    if(DIAMOND_EXPRESS_PATTERN_CACHE.has(key)) return DIAMOND_EXPRESS_PATTERN_CACHE.get(key);
+    const spec=DIAMOND_EXPRESS_PATTERN_SPECS[key];
+    if(!spec) return null;
+    const findIds=entry=>{
+        const ids=new Set();
+        for(const station of (Array.isArray(standardizedStations)?standardizedStations:[])){
+            const routes=new Set(stationRouteValues(station.routes,station).map(value=>String(value||"").trim().toUpperCase()));
+            if(!routes.has(spec.base)) continue;
+            const label=diamondExpressStationLabel(station);
+            if(!entry.aliases.some(alias=>label.includes(normalizeStationSearch(alias)))) continue;
+            subwayScheduleStationIds(station).forEach(id=>ids.add(String(id)));
+        }
+        return ids;
+    };
+    const required=spec.required.map(entry=>({label:entry.label,ids:findIds(entry)}));
+    const forbidden=spec.forbidden.map(entry=>({label:entry.label,ids:findIds(entry)}));
+    const missing=[...required,...forbidden].filter(entry=>!entry.ids.size).map(entry=>entry.label);
+    if(missing.length){
+        console.warn("[Diamond express] Could not resolve every stop ID for the route pattern",{variant,missing});
+        return null;
+    }
+    const pattern={base:spec.base,required,forbidden};
+    DIAMOND_EXPRESS_PATTERN_CACHE.set(key,pattern);
+    return pattern;
+}
+
+async function fetchDiamondExpressScheduleRows(line,date,stopIds=[]) {
+    const variant=String(line||"").trim().toUpperCase();
+    const pattern=diamondExpressPatternStopIds(variant);
+    if(!pattern) return null;
+    // All three published diamond variants are weekday-only. Do not let an
+    // unrelated weekend local-to-express diversion masquerade as a diamond trip.
+    if(date instanceof Date&&(date.getDay()===0||date.getDay()===6)) return [];
+    const selectedStopIds=[...new Set((stopIds||[]).map(value=>String(value||"").trim()).filter(Boolean))].sort();
+    const cacheKey=`${gtfsDateKey(date)}::${variant}::${selectedStopIds.join("|")||"all"}`;
+    if(DIAMOND_EXPRESS_SCHEDULE_CACHE.has(cacheKey)) return DIAMOND_EXPRESS_SCHEDULE_CACHE.get(cacheKey);
+    const promise=(async()=>{
+        const feed=await loadMtaSubwayGtfs();
+        const serviceDates=[
+            ...(feed.calendar||[]).flatMap(row=>[row.start_date,row.end_date]),
+            ...(feed.calendarDates||[]).map(row=>row.date)
+        ].filter(Boolean).sort();
+        const selectedDate=gtfsDateKey(date);
+        if(serviceDates.length&&(selectedDate<serviceDates[0]||selectedDate>serviceDates[serviceDates.length-1])) return null;
+        const baseRows=await fetchGtfsRowsForSelection(null,pattern.base,date);
+        if(!Array.isArray(baseRows)) return baseRows;
+        const groups=new Map();
+        for(const row of baseRows){
+            const tripId=String(row.trip_id||"");
+            if(!tripId) continue;
+            const groupKey=`${row.service_date||""}::${tripId}`;
+            if(!groups.has(groupKey)) groups.set(groupKey,[]);
+            groups.get(groupKey).push(row);
+        }
+        const expressRows=[];
+        for(const rows of groups.values()){
+            const tripStops=new Set(rows.map(row=>String(row.gtfs_stop_id||"")));
+            const hasAllRequired=pattern.required.every(entry=>[...entry.ids].some(id=>tripStops.has(id)));
+            if(!hasAllRequired) continue;
+            const hitsForbidden=pattern.forbidden.some(entry=>[...entry.ids].some(id=>tripStops.has(id)));
+            if(hitsForbidden) continue;
+            for(const row of rows) expressRows.push({...row,line:pattern.base,trip_line:variant});
+        }
+        if(selectedStopIds.length){
+            const stopSet=new Set(selectedStopIds);
+            return expressRows.filter(row=>stopSet.has(String(row.gtfs_stop_id||"")));
+        }
+        return expressRows;
+    })();
+    DIAMOND_EXPRESS_SCHEDULE_CACHE.set(cacheKey,promise);
+    while(DIAMOND_EXPRESS_SCHEDULE_CACHE.size>60){
+        const oldest=DIAMOND_EXPRESS_SCHEDULE_CACHE.keys().next().value;
+        if(oldest===cacheKey)break;
+        DIAMOND_EXPRESS_SCHEDULE_CACHE.delete(oldest);
+    }
+    try{return await promise;}
+    catch(error){DIAMOND_EXPRESS_SCHEDULE_CACHE.delete(cacheKey);throw error;}
+}
+
 function subwayStationRouteStatus(station, line) {
     const normalizedLine = String(line || "").trim();
     if (!normalizedLine || normalizedLine === "NIS" || normalizedLine === "TEST") {
@@ -3670,7 +3832,14 @@ function subwayStationRouteStatus(station, line) {
     const serviceLines = parts.hasVia
         ? [subwayBaseServiceRoute(parts.baseLine), subwayBaseServiceRoute(parts.viaLine)].filter(Boolean)
         : [subwayBaseServiceRoute(parts.baseLine)].filter(Boolean);
-    const normal = serviceLines.some(serviceLine => normalLines.has(serviceLine));
+    let normal = serviceLines.some(serviceLine => normalLines.has(serviceLine));
+    const diamondVariant=!parts.hasVia && ["6X","7X","FX"].includes(normalizedLine.toUpperCase()) ? normalizedLine.toUpperCase() : "";
+    if(diamondVariant && diamondExpressSkippedStation(station,diamondVariant)) {
+        // 74 St-Broadway is temporarily included for Manhattan-bound 7X trips;
+        // the date/time-aware schedule check below confirms whether it applies.
+        const temporary74Exception=diamondVariant==="7X" && diamondExpressStationLabel(station).includes("74 ST BROADWAY");
+        if(!temporary74Exception) normal=false;
+    }
     return {
         known: normalLines.size > 0,
         normal,
@@ -3909,7 +4078,73 @@ function manualSubwayLateNightStatus(station, line, date) {
     };
 }
 
+async function subwayDiamondExpressStatusForStation(station, line, date) {
+    const variant=String(line||"").trim().toUpperCase();
+    const baseRoute=subwayBaseServiceRoute(variant);
+    const baseStatus=subwayStationRouteStatus(station,baseRoute);
+    let stationRows=null,lineRows=null;
+    try {
+        [stationRows,lineRows]=await Promise.all([
+            fetchSubwayScheduleRows(station,date,variant),
+            fetchSubwayLineScheduleRows(variant,date)
+        ]);
+    } catch(error) {
+        console.warn("[Diamond express schedule] Targeted MTA schedule lookup failed",{variant,error:String(error?.message||error)});
+    }
+    const stationRowsUsable=Array.isArray(stationRows);
+    const lineRowsUsable=Array.isArray(lineRows);
+    const stationPatternRows=stationRowsUsable?stationRows.filter(row=>
+        String(row.trip_line||"").trim().toUpperCase()===variant
+        && String(row.revenue_service??"1")!=="0"):[];
+    const stationExpected=stationRowsUsable?subwayScheduleExpectedLines(stationRows,date,90*60*1000):null;
+    const lineExpected=lineRowsUsable?subwayScheduleExpectedLines(lineRows,date,90*60*1000):null;
+    const stationHasVariantAtTime=Boolean(stationExpected?.has(variant));
+    const stationHasVariantNearTime=stationPatternRows.some(row=>{
+        const scheduledTime=subwayScheduleDateTime(row);
+        return scheduledTime instanceof Date && Math.abs(scheduledTime.getTime()-date.getTime())<=30*60*1000;
+    });
+    const stationLabel=diamondExpressStationLabel(station);
+    const stationSkipped=diamondExpressSkippedStation(station,variant);
+    const conditionalStop=(variant==="6X"&&stationLabel.includes("HUNTS POINT AV"))
+        ||(variant==="7X"&&stationLabel.includes("74 ST BROADWAY"));
+    let stationRouteNormal=baseStatus.normal&&!stationSkipped;
+    // 6X timetable '+' trips can run nonstop between Hunts Point Av and
+    // Parkchester, so Hunts Point is validated against the actual nearby trip.
+    // The temporary 7X 74 St stop is also direction/time-specific.
+    if((stationSkipped||conditionalStop)&&stationHasVariantNearTime) stationRouteNormal=baseStatus.normal;
+    if((stationSkipped||conditionalStop)&&!stationHasVariantNearTime) stationRouteNormal=false;
+    if(!stationSkipped&&!conditionalStop&&stationHasVariantAtTime) stationRouteNormal=true;
+    const stationRouteKnown=baseStatus.known||stationPatternRows.length>0;
+    const scheduled=Boolean(stationHasVariantAtTime||lineExpected?.has(variant));
+    const known=lineRowsUsable;
+    console.debug("[Diamond express awareness] Trip-pattern decision",{
+        variant,baseRoute,station:station?.stopName||station?.complexName||station?.name||"(unknown)",
+        date:date instanceof Date?date.toString():String(date),
+        stationRows:stationRowsUsable?stationRows.length:null,
+        stationPatternRows:stationPatternRows.length,
+        lineRows:lineRowsUsable?lineRows.length:null,
+        stationSkipped,conditionalStop,stationHasVariantAtTime,stationHasVariantNearTime,stationRouteNormal,scheduled,known
+    });
+    return {
+        manualLateNight:false,
+        diamondExpress:true,
+        known,
+        expected:[...(stationExpected||[])],
+        unusual:known&&!scheduled,
+        scheduled,
+        stationRouteKnown,
+        stationRouteNormal,
+        normalLines:baseStatus.normalLines,
+        serviceLines:[baseRoute],
+        routeActive:true
+    };
+}
+
 async function subwayServiceStatusForStation(station, line, date = new Date()) {
+    const normalizedService=String(line||"").trim().toUpperCase();
+    if(["6X","7X","FX"].includes(normalizedService)) {
+        return subwayDiamondExpressStatusForStation(station,normalizedService,date);
+    }
     // Gray A is the Lefferts Blvd shuttle pattern. Its Euclid–Lefferts route
     // is a valid assignment at all hours; it operates overnight and is
     // classified as unusual (not off-route) during daytime.
@@ -4183,9 +4418,19 @@ function stationServiceMatchAdjustment(station) {
     // Staten Island Railway is a separate, non-interchangeable railway for
     // subway service-search purposes. Do not suggest it for a selected subway line.
     if (stationRoutes.has("SIR") && !services.includes("STATEN ISLAND RAILWAY")) return 9999;
-    if (services.some(service => stationRoutes.has(service))) return -2;
-    // Keep other stations searchable: a route can reach them by a transfer,
-    // a diversion, or a via-service selection. Merely rank direct service first.
+    const directService=services.some(service=>{
+        const variant=service.toUpperCase();
+        if(["6X","7X","FX"].includes(variant)) {
+            const base=subwayBaseServiceRoute(variant);
+            const skipped=diamondExpressSkippedStation(station,variant);
+            const temporary74=variant==="7X"&&diamondExpressStationLabel(station).includes("74 ST BROADWAY");
+            return stationRoutes.has(base)&&(!skipped||temporary74);
+        }
+        return stationRoutes.has(variant);
+    });
+    if (directService) return -2;
+    // Keep other stations searchable for transfers and diversions, but don't
+    // rank an express-bypassed station as a direct stop of the diamond variant.
     return 2;
 }
 
@@ -9857,8 +10102,15 @@ const busAssignmentOverrides = [
 ];
 
 const busSpecificOverrides = {
-    7511: { charging:"USB-A-USB-A charging" },
-    7888: { charging:"USB-A-USB-A charging" },
+    7511: { charging:"2× USB-A" },
+    7888: { charging:"2× USB-A" },
+    7245: { charging:"No passenger charging" },
+    7264: { charging:"No passenger charging" },
+    7201: { charging:"No passenger charging" },
+    7269: { charging:"No passenger charging" },
+    7140: { charging:"No passenger charging" },
+    7218: { charging:"No passenger charging" },
+    7860: { charging:"2× USB-A" },
     9313: { charging:"1× USB-A + 1× USB-C per pictured charging module", notes:"USB-C configuration directly documented on bus 9313 in Q11 service." }
 };
 
@@ -10156,7 +10408,7 @@ function busStopRouteBadgeHTML(route, stop) {
     const stopName=String(stop?.name || "");
     const simulated=!!stop?.testMode;
     const call=`openBusRouteDestinations(decodeURIComponent('${encodeURIComponent(r)}'),decodeURIComponent('${encodeURIComponent(stopId)}'),decodeURIComponent('${encodeURIComponent(stopName)}'),${simulated ? "true" : "false"})`;
-    return `<span class="bus-route-badge ${classifyBusRouteBadge(r)}" role="button" tabindex="0" aria-label="Show ${escapeHTML(busRouteBadgeLabel(r))} destinations at ${escapeHTML(stopName)}" onclick="event.stopPropagation();${call}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();${call}}">${escapeHTML(busRouteBadgeLabel(r))}</span>`;
+    return `<span class="bus-route-badge ${classifyBusRouteBadge(r)}" role="button" tabindex="0" aria-label="Show ${escapeHTML(busRouteBadgeLabel(r))} destinations at ${escapeHTML(stopName)}" onclick="event.preventDefault();event.stopPropagation();${call}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();${call}}">${escapeHTML(busRouteBadgeLabel(r))}</span>`;
 }
 
 function parseBusRouteSortKey(route) {
@@ -10289,7 +10541,12 @@ const BUS_DESTINATION_FEED_URLS = {
     "staten-island": `${BUS_DESTINATION_PROXY_URL}?feed=staten-island`,
     busco: `${BUS_DESTINATION_PROXY_URL}?feed=busco`
 };
+// Cache compressed source ZIPs separately from route-specific parsed data.
+// A single borough feed may contain thousands of unrelated routes; retain the
+// small compressed response briefly, but never build a borough-wide stop-time index.
+const busDestinationZipCache = new Map();
 const busDestinationFeedCache = new Map();
+const busStopMetadataCache = new Map();
 const busDestinationResultCache = new Map();
 const busLiveRouteStopCache = new Map();
 
@@ -10324,85 +10581,205 @@ function busDestinationFeedSources(route) {
     };
     return routeSourceOverrides[baseWanted] || [];
 }
-async function parseBusDestinationFeedTextsInWorker(texts) {
-    const parseOnMainThread = () => {
-        const routes=parseGtfsCsv(texts.routesText), trips=parseGtfsCsv(texts.tripsText), stops=parseGtfsCsv(texts.stopsText);
-        const routeNames=new Map(routes.map(r=>[String(r.route_id),String(r.route_short_name || r.route_id)]));
-        const stopCoords=new Map(stops.map(st=>[String(st.stop_id),{lat:Number(st.stop_lat),lon:Number(st.stop_lon)}]).filter(([,v])=>Number.isFinite(v.lat)&&Number.isFinite(v.lon)));
-        const stopNames=new Map(stops.map(st=>[String(st.stop_id),String(st.stop_name || "").trim()]));
-        const tripById=new Map(trips.map(t=>[String(t.trip_id),{route:routeNames.get(String(t.route_id)) || String(t.route_id),routeId:String(t.route_id || ""),direction:String(t.direction_id ?? ""),headsign:String(t.trip_headsign || "")} ]));
-        const lines=texts.stopTimesText.split(/\n/);
-        const headers=parseGtfsCsvLine((lines[0]||"").replace(/^\uFEFF/,"")).map(v=>String(v??"").trim());
-        const ix={trip:headers.indexOf("trip_id"),stop:headers.indexOf("stop_id"),sequence:headers.indexOf("stop_sequence"),headsign:headers.indexOf("stop_headsign")};
-        if(ix.trip<0||ix.stop<0||ix.sequence<0) throw new Error("The bus GTFS stop-time table has an unexpected format.");
-        const stopTimesByStop=new Map(),stopTimesByTrip=new Map();
-        for(let i=1;i<lines.length;i++){
-            const line=lines[i]; if(!line) continue;
-            const cells=parseGtfsCsvLine(line);
-            const tripId=cells[ix.trip],stopId=cells[ix.stop]; if(!tripId||!stopId) continue;
-            const row={tripId,stopId,sequence:Number(cells[ix.sequence]),headsign:ix.headsign>=0?cells[ix.headsign]:""};
-            if(!stopTimesByStop.has(stopId)) stopTimesByStop.set(stopId,[]);
-            if(!stopTimesByTrip.has(tripId)) stopTimesByTrip.set(tripId,[]);
-            stopTimesByStop.get(stopId).push(row); stopTimesByTrip.get(tripId).push(row);
-        }
-        for(const rows of stopTimesByTrip.values()) rows.sort((a,b)=>a.sequence-b.sequence);
-        return {tripById,stopTimesByStop,stopTimesByTrip,stopCoords,stopNames};
-    };
-    if(typeof Worker!=="function" || typeof Blob!=="function" || !URL?.createObjectURL) return parseOnMainThread();
-    const workerSource = `
-      function csvLine(line){const row=[];let field="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(quoted){if(ch==='"'&&line[i+1]==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}else if(ch==='"'&&field==='')quoted=true;else if(ch===','){row.push(field);field='';}else field+=ch;}row.push(field.replace(/\\r$/, ''));return row;}
-      function csv(text){const rows=[];let row=[],field='',quoted=false;for(let i=0;i<text.length;i++){const ch=text[i];if(quoted){if(ch==='"'&&text[i+1]==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}else if(ch==='"'&&field==='')quoted=true;else if(ch===','){row.push(field);field='';}else if(ch==='\\n'){row.push(field.replace(/\\r$/, ''));rows.push(row);row=[];field='';}else field+=ch;}if(field.length||row.length){row.push(field.replace(/\\r$/, ''));rows.push(row);}if(!rows.length)return [];const headers=rows.shift().map(v=>String(v??'').replace(/^\\uFEFF/,'').trim());return rows.filter(r=>r.some(v=>v!=='' )).map(values=>{const obj={};headers.forEach((h,i)=>obj[h]=values[i]??'');return obj;});}
-      self.onmessage=(event)=>{try{const t=event.data;const routes=csv(t.routesText),trips=csv(t.tripsText),stops=csv(t.stopsText);const routeNames=new Map(routes.map(r=>[String(r.route_id),String(r.route_short_name||r.route_id)]));const stopCoords=new Map(stops.map(st=>[String(st.stop_id),{lat:Number(st.stop_lat),lon:Number(st.stop_lon)}]).filter(([,v])=>Number.isFinite(v.lat)&&Number.isFinite(v.lon)));const stopNames=new Map(stops.map(st=>[String(st.stop_id),String(st.stop_name||'').trim()]));const tripById=new Map(trips.map(x=>[String(x.trip_id),{route:routeNames.get(String(x.route_id))||String(x.route_id),routeId:String(x.route_id||''),direction:String(x.direction_id??''),headsign:String(x.trip_headsign||'')}]));const lines=t.stopTimesText.split(/\\n/);const headers=csvLine((lines[0]||'').replace(/^\\uFEFF/,'')).map(v=>String(v??'').trim());const ix={trip:headers.indexOf('trip_id'),stop:headers.indexOf('stop_id'),sequence:headers.indexOf('stop_sequence'),headsign:headers.indexOf('stop_headsign')};if(ix.trip<0||ix.stop<0||ix.sequence<0)throw new Error('The bus GTFS stop-time table has an unexpected format.');const stopTimesByStop=new Map(),stopTimesByTrip=new Map();for(let i=1;i<lines.length;i++){const line=lines[i];if(!line)continue;const cells=csvLine(line);const tripId=cells[ix.trip],stopId=cells[ix.stop];if(!tripId||!stopId)continue;const row={tripId,stopId,sequence:Number(cells[ix.sequence]),headsign:ix.headsign>=0?cells[ix.headsign]:''};if(!stopTimesByStop.has(stopId))stopTimesByStop.set(stopId,[]);if(!stopTimesByTrip.has(tripId))stopTimesByTrip.set(tripId,[]);stopTimesByStop.get(stopId).push(row);stopTimesByTrip.get(tripId).push(row);}for(const rows of stopTimesByTrip.values())rows.sort((a,b)=>a.sequence-b.sequence);self.postMessage({ok:true,data:{tripById,stopTimesByStop,stopTimesByTrip,stopCoords,stopNames}});}catch(error){self.postMessage({ok:false,error:String(error&&error.message||error)});}};
-    `;
-    let worker,objectUrl;
-    try {
-        objectUrl=URL.createObjectURL(new Blob([workerSource],{type:"text/javascript"}));
-        worker=new Worker(objectUrl);
-        return await new Promise((resolve,reject)=>{
-            let settled=false;
-            const finish=(fn,value)=>{if(settled)return;settled=true;worker.terminate();URL.revokeObjectURL(objectUrl);fn(value);};
-            worker.onmessage=event=>event.data?.ok?finish(resolve,event.data.data):finish(reject,new Error(event.data?.error||"Bus GTFS worker parsing failed."));
-            worker.onerror=event=>{event.preventDefault?.();finish(reject,new Error(event.message||"Bus GTFS worker failed."));};
-            worker.postMessage(texts);
-        });
-    } catch(error) {
-        if(worker) worker.terminate();
-        if(objectUrl) URL.revokeObjectURL(objectUrl);
-        console.warn("[Bus GTFS] Worker unavailable; using compatibility parser:",error);
-        return parseOnMainThread();
-    }
+function busStaticStopIndexForSource(source) {
+    return ({
+        brooklyn: BROOKLYN_BUS_STOP_INDEX,
+        queens: QUEENS_BUS_STOP_INDEX,
+        manhattan: MANHATTAN_BUS_STOP_INDEX,
+        bronx: BRONX_BUS_STOP_INDEX,
+        "staten-island": STATEN_ISLAND_BUS_STOP_INDEX,
+        busco: BUSCO_BUS_STOP_INDEX
+    })[source] || {};
 }
 
-async function loadBusDestinationFeed(source) {
-    if (busDestinationFeedCache.has(source)) return busDestinationFeedCache.get(source);
+async function loadBusDestinationZip(source) {
+    if (busDestinationZipCache.has(source)) return busDestinationZipCache.get(source);
     const url=BUS_DESTINATION_FEED_URLS[source];
     if (!url) throw new Error("No verified GTFS feed is configured for this route.");
     const promise=(async()=>{
-        if (typeof JSZip === "undefined") throw new Error("GTFS ZIP parser is unavailable.");
         const controller=new AbortController();
         const timeout=setTimeout(()=>controller.abort(),30000);
-        let response;
         try {
-            response=await fetch(url,{
+            const response=await fetch(url,{
                 cache:"no-cache", signal:controller.signal,
                 headers:{apikey:SUPABASE_PUBLISHABLE_KEY}
             });
-        } catch(fetchError) {
-            if (fetchError?.name==="AbortError") throw new Error("Bus GTFS proxy timed out after 30 seconds.");
-            throw new Error(`Bus GTFS proxy request failed: ${String(fetchError?.message || fetchError)}`);
+            if (!response.ok) throw new Error(`Bus GTFS proxy download failed (${response.status}).`);
+            return await response.arrayBuffer();
+        } catch(error) {
+            if (error?.name==="AbortError") throw new Error("Bus GTFS proxy timed out after 30 seconds.");
+            throw error;
         } finally { clearTimeout(timeout); }
-        if (!response.ok) throw new Error(`Bus GTFS proxy download failed (${response.status}).`);
-        const zip=await JSZip.loadAsync(await response.arrayBuffer());
-        const routesFile=zip.file("routes.txt"), tripsFile=zip.file("trips.txt"), stopTimesFile=zip.file("stop_times.txt"), stopsFile=zip.file("stops.txt");
-        if (!routesFile || !tripsFile || !stopTimesFile || !stopsFile) throw new Error("The bus GTFS feed is missing required destination data.");
-        const [routesText,tripsText,stopTimesText,stopsText]=await Promise.all([routesFile.async("string"),tripsFile.async("string"),stopTimesFile.async("string"),stopsFile.async("string")]);
-        // Heavy CSV parsing/indexing runs in a Web Worker so it cannot block
-        // sighting buttons and other UI interactions while a feed is prepared.
-        return await parseBusDestinationFeedTextsInWorker({routesText,tripsText,stopTimesText,stopsText});
     })();
-    busDestinationFeedCache.set(source,promise);
-    try { return await promise; } catch(err) { busDestinationFeedCache.delete(source); throw err; }
+    busDestinationZipCache.set(source,promise);
+    // Keep at most three compressed borough feeds in memory.
+    while (busDestinationZipCache.size>3) {
+        const oldest=busDestinationZipCache.keys().next().value;
+        if (oldest===source) break;
+        busDestinationZipCache.delete(oldest);
+    }
+    try { return await promise; }
+    catch(error) { busDestinationZipCache.delete(source); throw error; }
 }
+
+async function readBusStopTimesForSelectedTrips(file, selectedTripIds) {
+    const stopTimesByStop=new Map(), stopTimesByTrip=new Map();
+    if (!selectedTripIds.size) return {stopTimesByStop,stopTimesByTrip};
+
+    const consumeText=async text=>{
+        const lines=text.split(/\n/);
+        const headers=parseGtfsCsvLine((lines.shift()||"").replace(/^\uFEFF/,"")).map(v=>String(v??"").trim());
+        const ix={trip:headers.indexOf("trip_id"),stop:headers.indexOf("stop_id"),sequence:headers.indexOf("stop_sequence"),headsign:headers.indexOf("stop_headsign")};
+        if(ix.trip<0||ix.stop<0||ix.sequence<0) throw new Error("The bus GTFS stop-time table has an unexpected format.");
+        for(const line of lines){
+            if(!line) continue;
+            const cells=parseGtfsCsvLine(line.replace(/\r$/, ""));
+            const tripId=cells[ix.trip],stopId=cells[ix.stop];
+            if(!tripId||!stopId||!selectedTripIds.has(tripId)) continue;
+            const row={tripId,stopId,sequence:Number(cells[ix.sequence]),headsign:ix.headsign>=0?cells[ix.headsign]:""};
+            if(!stopTimesByStop.has(stopId)) stopTimesByStop.set(stopId,[]);
+            if(!stopTimesByTrip.has(tripId)) stopTimesByTrip.set(tripId,[]);
+            stopTimesByStop.get(stopId).push(row);
+            stopTimesByTrip.get(tripId).push(row);
+        }
+    };
+
+    // JSZip's internal stream decompresses stop_times incrementally. Only rows
+    // belonging to the selected route's trip IDs are retained. Pausing between
+    // chunks gives the browser time to paint and handle input during parsing.
+    if (!file || typeof file.internalStream!=="function") {
+        await consumeText(await file.async("string"));
+    } else {
+        await new Promise((resolve,reject)=>{
+            const stream=file.internalStream("string");
+            let pending="", headers=null, settled=false;
+            const fail=error=>{if(settled)return;settled=true;try{stream.pause();}catch{}reject(error instanceof Error?error:new Error(String(error)));};
+            const processChunk=chunk=>{
+                pending+=chunk;
+                let newline;
+                while((newline=pending.indexOf("\n"))>=0){
+                    const line=pending.slice(0,newline).replace(/\r$/,"");
+                    pending=pending.slice(newline+1);
+                    if(!headers){
+                        const names=parseGtfsCsvLine(line.replace(/^\uFEFF/,"")).map(v=>String(v??"").trim());
+                        headers={trip:names.indexOf("trip_id"),stop:names.indexOf("stop_id"),sequence:names.indexOf("stop_sequence"),headsign:names.indexOf("stop_headsign")};
+                        if(headers.trip<0||headers.stop<0||headers.sequence<0) throw new Error("The bus GTFS stop-time table has an unexpected format.");
+                        continue;
+                    }
+                    if(!line) continue;
+                    const cells=parseGtfsCsvLine(line),ix=headers;
+                    const tripId=cells[ix.trip],stopId=cells[ix.stop];
+                    if(!tripId||!stopId||!selectedTripIds.has(tripId)) continue;
+                    const row={tripId,stopId,sequence:Number(cells[ix.sequence]),headsign:ix.headsign>=0?cells[ix.headsign]:""};
+                    if(!stopTimesByStop.has(stopId)) stopTimesByStop.set(stopId,[]);
+                    if(!stopTimesByTrip.has(tripId)) stopTimesByTrip.set(tripId,[]);
+                    stopTimesByStop.get(stopId).push(row);
+                    stopTimesByTrip.get(tripId).push(row);
+                }
+            };
+            stream.on("data",chunk=>{
+                stream.pause();
+                setTimeout(()=>{
+                    if(settled)return;
+                    try { processChunk(chunk); stream.resume(); }
+                    catch(error){ fail(error); }
+                },0);
+            });
+            stream.on("error",fail);
+            stream.on("end",()=>{
+                if(settled)return;
+                try {
+                    if(pending){
+                        const line=pending.replace(/\r$/,"");
+                        if(!headers){
+                            const names=parseGtfsCsvLine(line.replace(/^\uFEFF/,"")).map(v=>String(v??"").trim());
+                            headers={trip:names.indexOf("trip_id"),stop:names.indexOf("stop_id"),sequence:names.indexOf("stop_sequence"),headsign:names.indexOf("stop_headsign")};
+                        } else if(line){
+                            const cells=parseGtfsCsvLine(line),ix=headers,tripId=cells[ix.trip],stopId=cells[ix.stop];
+                            if(tripId&&stopId&&selectedTripIds.has(tripId)){
+                                const row={tripId,stopId,sequence:Number(cells[ix.sequence]),headsign:ix.headsign>=0?cells[ix.headsign]:""};
+                                if(!stopTimesByStop.has(stopId))stopTimesByStop.set(stopId,[]);
+                                if(!stopTimesByTrip.has(tripId))stopTimesByTrip.set(tripId,[]);
+                                stopTimesByStop.get(stopId).push(row);stopTimesByTrip.get(tripId).push(row);
+                            }
+                        }
+                    }
+                    settled=true;resolve();
+                } catch(error){ fail(error); }
+            });
+            stream.resume();
+        });
+    }
+    for(const rows of stopTimesByTrip.values()) rows.sort((a,b)=>a.sequence-b.sequence);
+    return {stopTimesByStop,stopTimesByTrip};
+}
+
+async function loadBusDestinationFeed(source, route) {
+    const target=normalizeBusDestinationRoute(route);
+    if(!target) throw new Error("A specific bus route is required for destination lookup.");
+    const cacheKey=`${source}::${target}`;
+    if(busDestinationFeedCache.has(cacheKey)) return busDestinationFeedCache.get(cacheKey);
+    const promise=(async()=>{
+        if(typeof JSZip==="undefined") throw new Error("GTFS ZIP parser is unavailable.");
+        const zip=await JSZip.loadAsync((await loadBusDestinationZip(source)).slice(0));
+        const routesFile=zip.file("routes.txt"),tripsFile=zip.file("trips.txt"),stopTimesFile=zip.file("stop_times.txt"),stopsFile=zip.file("stops.txt");
+        if(!routesFile||!tripsFile||!stopTimesFile||!stopsFile) throw new Error("The bus GTFS feed is missing required destination data.");
+        const [routesText,tripsText,stopsText]=await Promise.all([routesFile.async("string"),tripsFile.async("string"),stopsFile.async("string")]);
+        const routes=parseGtfsCsv(routesText),trips=parseGtfsCsv(tripsText),stops=parseGtfsCsv(stopsText);
+        const routeNames=new Map(routes.map(row=>[String(row.route_id),String(row.route_short_name||row.route_id)]));
+        const tripById=new Map();
+        for(const trip of trips){
+            const routeId=String(trip.route_id||"");
+            const routeName=routeNames.get(routeId)||routeId;
+            if(normalizeBusDestinationRoute(routeName)!==target&&normalizeBusDestinationRoute(routeId)!==target) continue;
+            tripById.set(String(trip.trip_id),{route:routeName,routeId,direction:String(trip.direction_id??""),headsign:String(trip.trip_headsign||"")});
+        }
+        const selectedTripIds=new Set(tripById.keys());
+        const {stopTimesByStop,stopTimesByTrip}=await readBusStopTimesForSelectedTrips(stopTimesFile,selectedTripIds);
+        const usedStopIds=new Set();
+        for(const rows of stopTimesByTrip.values()) rows.forEach(row=>usedStopIds.add(String(row.stopId)));
+        const stopCoords=new Map(),stopNames=new Map();
+        for(const stop of stops){
+            const id=String(stop.stop_id||"");
+            if(!usedStopIds.has(id)) continue;
+            const lat=Number(stop.stop_lat),lon=Number(stop.stop_lon);
+            if(Number.isFinite(lat)&&Number.isFinite(lon)) stopCoords.set(id,{lat,lon});
+            stopNames.set(id,String(stop.stop_name||"").trim());
+        }
+        return {tripById,stopTimesByStop,stopTimesByTrip,stopCoords,stopNames};
+    })();
+    busDestinationFeedCache.set(cacheKey,promise);
+    while(busDestinationFeedCache.size>10){
+        const oldest=busDestinationFeedCache.keys().next().value;
+        if(oldest===cacheKey)break;
+        busDestinationFeedCache.delete(oldest);
+    }
+    try{return await promise;}
+    catch(error){busDestinationFeedCache.delete(cacheKey);throw error;}
+}
+
+async function loadBusStopMetadata(source) {
+    if(busStopMetadataCache.has(source)) return busStopMetadataCache.get(source);
+    const promise=(async()=>{
+        if(typeof JSZip==="undefined") throw new Error("GTFS ZIP parser is unavailable.");
+        const zip=await JSZip.loadAsync((await loadBusDestinationZip(source)).slice(0));
+        const file=zip.file("stops.txt");
+        if(!file) throw new Error("The bus GTFS feed is missing stops.txt.");
+        const rows=parseGtfsCsv(await file.async("string"));
+        const stopCoords=new Map(),stopNames=new Map();
+        for(const row of rows){
+            const id=String(row.stop_id||"");
+            const lat=Number(row.stop_lat),lon=Number(row.stop_lon);
+            if(Number.isFinite(lat)&&Number.isFinite(lon)) stopCoords.set(id,{lat,lon});
+            stopNames.set(id,String(row.stop_name||"").trim());
+        }
+        return {stopCoords,stopNames};
+    })();
+    busStopMetadataCache.set(source,promise);
+    try{return await promise;}
+    catch(error){busStopMetadataCache.delete(source);throw error;}
+}
+
 async function getLiveBusStopsForRoute(route) {
     const wanted = String(route || "").trim().toUpperCase();
     if (!wanted) return [];
@@ -10412,18 +10789,12 @@ async function getLiveBusStopsForRoute(route) {
         const collected = new Map();
         for (const source of sources) {
             let feed;
-            try { feed = await loadBusDestinationFeed(source); }
+            try { feed = await loadBusDestinationFeed(source, wanted); }
             catch (error) {
                 console.debug("[Bus route coverage] Live stop feed unavailable:", source, error);
                 continue;
             }
-            const matchingTrips = [];
-            for (const [tripId, trip] of feed.tripById) {
-                const candidates = [trip.route, trip.routeId].map(value => String(value || "").trim().toUpperCase());
-                if (candidates.some(value => value === wanted || normalizeBusDestinationRoute(value) === normalizeBusDestinationRoute(wanted))) {
-                    matchingTrips.push(tripId);
-                }
-            }
+            const matchingTrips = [...feed.tripById.keys()];
             const order = new Map();
             matchingTrips.forEach(tripId => {
                 (feed.stopTimesByTrip.get(tripId) || []).forEach(row => {
@@ -10434,11 +10805,11 @@ async function getLiveBusStopsForRoute(route) {
             for (const [stopId, sequence] of order) {
                 const name = feed.stopNames.get(String(stopId));
                 if (!name) continue;
-                const routes = new Set();
-                (feed.stopTimesByStop.get(String(stopId)) || []).forEach(row => {
-                    const trip = feed.tripById.get(row.tripId);
-                    if (trip) routes.add(busGtfsDisplayRoute(trip));
-                });
+                // The route-scoped parser intentionally retains no unrelated
+                // trips. Recover neighboring route badges from the bundled stop
+                // index, then always include the route whose live stops were queried.
+                const routes = new Set(busStaticStopIndexForSource(source)[String(stopId)]?.[1] || []);
+                routes.add(wanted);
                 const key = `${source}:${stopId}`;
                 collected.set(key, {
                     id:key, stopId:String(stopId), name,
@@ -10485,7 +10856,7 @@ async function getBusDestinationsAtStop(route, stopId) {
         const allGroups=new Map();
         for (const source of sources) {
             let feed;
-            try { feed=await loadBusDestinationFeed(source); }
+            try { feed=await loadBusDestinationFeed(source, route); }
             catch (error) { if (sources.length===1) throw error; else continue; }
             const tripById=feed.tripById;
             const routeMatches=new Set();
@@ -10493,14 +10864,14 @@ async function getBusDestinationsAtStop(route, stopId) {
             for (const [tripId,trip] of tripById) {
                 if (normalizeBusDestinationRoute(trip.route)===target) routeMatches.add(tripId);
             }
-            if (!routeMatches.size) { if (sources.length>1) busDestinationFeedCache.delete(source); continue; }
+            if (!routeMatches.size) continue;
             const atStop=(feed.stopTimesByStop.get(String(stopId))||[])
                 .filter(row=>routeMatches.has(row.tripId))
                 .map(row=>{
                     const trip=tripById.get(row.tripId);
                     return trip ? {tripId:row.tripId,sequence:row.sequence,direction:trip.direction,headsign:normalizeBusHeadsign(row.headsign || trip.headsign)} : null;
                 }).filter(Boolean);
-            if (!atStop.length) { if (sources.length>1) busDestinationFeedCache.delete(source); continue; }
+            if (!atStop.length) continue;
             // Trip stop rows are pre-indexed and sequence-sorted when the feed loads.
             for (const entry of atStop) {
                 const rows=feed.stopTimesByTrip.get(entry.tripId)||[];
@@ -10517,7 +10888,6 @@ async function getBusDestinationsAtStop(route, stopId) {
                 if(dest) group.headsigs.set(dest,(group.headsigs.get(dest)||0)+1);
                 if(Number.isFinite(bearing)) group.bearings.push(bearing);
             }
-            if (sources.length>1) busDestinationFeedCache.delete(source);
         }
         return [...allGroups.values()].map(group=>{
             const ranked=[...group.headsigs.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
@@ -10596,15 +10966,16 @@ async function getBusStopCoordinates(stop) {
     const cacheKey=`${stop.id||""}|${stop.stopId}|${normalizeBusStopSearch(stop.name)}`;
     if (busStopCoordinateCache.has(cacheKey)) return busStopCoordinateCache.get(cacheKey);
     const idPrefix=String(stop.id||"").split(":")[0];
+    const routeSources=[...new Set((stop.routes||[]).flatMap(route=>busDestinationFeedSources(route)))];
     const sources=idPrefix && BUS_DESTINATION_FEED_URLS[idPrefix]
-        ? [idPrefix] : Object.keys(BUS_DESTINATION_FEED_URLS);
+        ? [idPrefix] : routeSources;
     const coords=[];
     for (const source of sources) {
         try {
-            const feed=await loadBusDestinationFeed(source);
+            const metadata=await loadBusStopMetadata(source);
             const stopId=String(stop.stopId);
-            const name=feed.stopNames?.get(stopId);
-            const point=feed.stopCoords?.get(stopId);
+            const name=metadata.stopNames?.get(stopId);
+            const point=metadata.stopCoords?.get(stopId);
             if (point && (!name || normalizeBusStopSearch(name)===normalizeBusStopSearch(stop.name))) coords.push(point);
         } catch(error) {
             console.debug("Bus stop coordinate lookup skipped:",source,error);
@@ -10655,22 +11026,23 @@ async function getRecentBusStopsForRoute(route, candidateStops=[]) {
         const wantedName=normalizeBusStopSearch(row.station);
         if (!wantedName || !candidateNames.has(wantedName)) return [];
         const routeName=String(row.line||"").trim();
-        const sources=routeName && routeName.toUpperCase()!=="NIS"
-            ? busDestinationFeedSources(routeName) : Object.keys(BUS_DESTINATION_FEED_URLS);
+        const isNIS=!routeName || routeName.toUpperCase()==="NIS";
+        const candidateSources=[...new Set(candidates.flatMap(stop=>{
+            const prefix=String(stop.id||"").split(":")[0];
+            return prefix && BUS_DESTINATION_FEED_URLS[prefix] ? [prefix] : (stop.routes||[]).flatMap(busDestinationFeedSources);
+        }))];
+        const sources=isNIS ? candidateSources : busDestinationFeedSources(routeName);
         const points=[];
         for (const source of sources) {
             try {
-                const feed=await loadBusDestinationFeed(source);
-                for (const [stopId,name] of (feed.stopNames||new Map())) {
+                const index=busStaticStopIndexForSource(source);
+                const metadata=await loadBusStopMetadata(source);
+                for (const [stopId,entry] of Object.entries(index)) {
+                    const name=String(entry?.[0]||"");
                     if (normalizeBusStopSearch(name)!==wantedName) continue;
-                    const point=feed.stopCoords?.get(stopId);
-                    if (!point) continue;
-                    if (routeName && routeName.toUpperCase()!=="NIS") {
-                        const served=(feed.stopTimesByStop?.get(stopId)||[]).some(item=>
-                            normalizeBusDestinationRoute(feed.tripById?.get(item.tripId)?.route)===normalizeBusDestinationRoute(routeName));
-                        if (!served) continue;
-                    }
-                    points.push(point);
+                    if (!isNIS && !(entry?.[1]||[]).some(value=>normalizeBusDestinationRoute(value)===normalizeBusDestinationRoute(routeName))) continue;
+                    const point=metadata.stopCoords?.get(String(stopId));
+                    if (point) points.push(point);
                 }
             } catch(error) {
                 console.debug("Recent bus stop coordinate lookup skipped:",source,error);
@@ -10726,10 +11098,10 @@ async function handleBusLocationInput() {
             return;
         }
         results.innerHTML="";
-        const b=document.createElement("button");
-        b.type="button";
+        const b=document.createElement("div");
         b.className="bus-stop-result";
         b.setAttribute("role","option");
+        b.tabIndex=0;
         b.innerHTML=`<span><span class="bus-stop-name">${escapeHTML(testStop.name)}</span></span><span class="bus-stop-routes">${testStop.routes.map(route=>busStopRouteBadgeHTML(route,testStop)).join("")}</span>`;
         b.onclick=()=>{
             selectedBusStop=testStop;
@@ -10738,6 +11110,10 @@ async function handleBusLocationInput() {
             results.innerHTML="";
             if(note) note.textContent=`Selected test stop: ${testStop.name}`;
         };
+        b.addEventListener("keydown",event=>{
+            if(event.target!==b) return;
+            if(event.key==="Enter"||event.key===" "){event.preventDefault();b.click();}
+        });
         results.appendChild(b);
         results.classList.remove("hidden");
         if(note) note.textContent="Select the test stop below. The five bullets are intentionally mixed for UI testing.";
@@ -10810,10 +11186,10 @@ async function handleBusLocationInput() {
     }
 
     for (const stop of matches) {
-        const b=document.createElement("button");
-        b.type="button";
+        const b=document.createElement("div");
         b.className="bus-stop-result";
         b.setAttribute("role","option");
+        b.tabIndex=0;
         const recentlyLogged=cachedRecentNames.has(normalizeBusStopSearch(stop.name));
         const exactRecent=localExactRecent;
         const exactMatch=Boolean(exactRecent && String(exactRecent.stopId)===String(stop.stopId));
@@ -10826,11 +11202,11 @@ async function handleBusLocationInput() {
             results.classList.add("hidden");
             results.innerHTML="";
             if(note) note.textContent=`Selected ${isShuttle ? "system-wide official stop (shuttle)" : isNIS ? "official stop (NIS bus)" : "official stop"}: ${stop.name}`;
-            // Warm the relevant static GTFS feed(s) in the background. When a
-            // route badge is tapped, its feed is often already downloaded/indexed.
-            const sources=[...new Set((stop.routes||[]).flatMap(route=>busDestinationFeedSources(route)))];
-            for(const source of sources) loadBusDestinationFeed(source).catch(error=>console.debug("Bus destination preload skipped:",error));
         };
+        b.addEventListener("keydown",event=>{
+            if(event.target!==b) return;
+            if(event.key==="Enter"||event.key===" "){event.preventDefault();b.click();}
+        });
         results.appendChild(b);
     }
     results.classList.remove("hidden");
@@ -13367,14 +13743,18 @@ function handleBusEditLocationInput(id) {
         return;
     }
     for(const stop of matches){
-        const button=document.createElement("button");
-        button.type="button";button.className="bus-stop-result";button.setAttribute("role","option");
+        const button=document.createElement("div");
+        button.className="bus-stop-result";button.setAttribute("role","option");button.tabIndex=0;
         button.innerHTML=`<span><span class="bus-stop-name">${escapeHTML(stop.name)}</span></span><span class="bus-stop-routes">${stop.routes.slice(0,5).map(routeName=>busStopRouteBadgeHTML(routeName,stop)).join("")}</span>`;
         button.addEventListener("click",()=>{
             editBusStopSelections.set(Number(id),stop);
             input.value=stop.name;
             results.classList.add("hidden");results.innerHTML="";
             if(note)note.textContent=`Selected official bus stop: ${stop.name}`;
+        });
+        button.addEventListener("keydown",event=>{
+            if(event.target!==button)return;
+            if(event.key==="Enter"||event.key===" "){event.preventDefault();button.click();}
         });
         results.appendChild(button);
     }
