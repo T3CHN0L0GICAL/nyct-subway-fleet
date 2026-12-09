@@ -4710,23 +4710,37 @@ function facilityAssignmentsHTML(system, rawNames, kind) {
     return names.map(name => `<span class="facility-link" role="button" tabindex="0" onclick="openFacilityDetail(decodeURIComponent('${encodeURIComponent(system)}'),decodeURIComponent('${encodeURIComponent(name)}'),decodeURIComponent('${encodeURIComponent(kind || "facility")}'))" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openFacilityDetail(decodeURIComponent('${encodeURIComponent(system)}'),decodeURIComponent('${encodeURIComponent(name)}'),decodeURIComponent('${encodeURIComponent(kind || "facility")}'))}">${escapeHTML(name)}</span>`).join('<span class="facility-separator"> · </span>');
 }
 
-// Yard-specific subway car allocations compiled from the current public yard roster.
-// Ranges are the assigned car numbers, not the whole fleet's number range.
-// The separate SUBWAY_YARD_LOCATIONS list also includes storage/layup yards and
-// facilities without a verified current fleet assignment; those remain selectable
-// as sighting locations but are not assigned invented car rosters.
+// Yard-specific subway car allocations and documented storage/layup roles compiled
+// from current public rosters and facility references. Numeric ranges are assigned
+// car numbers; descriptive entries explicitly identify storage-only roles where no
+// separate fixed car-number block is published. SUBWAY_YARD_LOCATIONS also includes
+// facilities without a verified current passenger-fleet assignment.
 const SUBWAY_YARD_ASSIGNMENTS = {
     "240th Street Yard": [{fleet:"R62A",ranges:"1841–1900, 2156–2175, 2181–2220, 2226–2345, 2351–2455, 2466–2475; plus mixed set 1934+2177–2180",lines:"1"}],
     "239th Street Yard": [{fleet:"R142",ranges:"6301–6345, 6351–6715",lines:"2, 5"}],
     "East 180th Street Yard": [{fleet:"R142",ranges:"6716–7100, 7106–7125",lines:"2, 5"}],
-    "Livonia Yard": [{fleet:"R62",ranges:"1301–1355, 1361–1365, 1371–1434, 1438, 1441–1615, 1621–1625",lines:"3"},{fleet:"R62A",ranges:"Documented mixed consists",lines:"3"}],
+    "Livonia Yard": [{fleet:"R62",ranges:"1301–1355, 1361–1365, 1371–1434, 1438, 1441–1615, 1621–1625",lines:"3"},{fleet:"R62A",ranges:"Documented mixed consists; 42nd Street Shuttle cars: 1906–1908, 1922, 1928–1929, 1932–1933, 1935–1936, 1939, 1941, 1943–1949, 1950–1951, 1953, 1955–1956",lines:"3, 42nd Street Shuttle"}],
     "Jerome Yard": [{fleet:"R142",ranges:"1101–1200, 1210–1250, 7126–7180",lines:"4, 5"},{fleet:"R142A",ranges:"7591–7715, 7721–7790, 7796–7805",lines:"4"}],
-    "Westchester Yard": [{fleet:"R62",ranges:"1356–1360, 1616–1620",lines:"6"},{fleet:"R62A",ranges:"1651–1840, 1911–1920, 1961–2090, 2096–2155, 2221–2225, 2346–2350, 2456–2465; additional mixed/single-car consists",lines:"6, 42nd Street Shuttle"}],
+    "Westchester Yard": [{fleet:"R62",ranges:"1356–1360, 1616–1620",lines:"6"},{fleet:"R62A",ranges:"1651–1840, 1911–1920, 1961–2090, 2096–2155, 2221–2225, 2346–2350, 2456–2465; additional mixed/single-car consists",lines:"6"}],
     "Corona Yard": [{fleet:"R188",ranges:"7211–7590, 7811–7936",lines:"7"}],
-    "Pitkin Yard": [{fleet:"R179",ranges:"3010–3049, 3238–3327",lines:"A, C"},{fleet:"R211A",ranges:"3400–3429, 3500–3519, 3610–3624, 3650–3654, 3830–3839, 4060–4499",lines:"A, C"}],
-    "207th Street Yard": [{fleet:"R179",ranges:"3138–3237",lines:"A, C"}],
+    "Pitkin Yard": [{fleet:"R179",ranges:"3010–3049, 3238–3327",lines:"A, C, Lefferts Blvd Shuttle"},{fleet:"R211A",ranges:"3400–3429, 3500–3519, 3610–3624, 3650–3654, 3830–3839, 4060–4499",lines:"A, C, Lefferts Blvd Shuttle, Rockaway Park Shuttle"}],
+    "207th Street Yard": [{fleet:"R179",ranges:"3138–3237",lines:"A, C, Lefferts Blvd Shuttle"}],
+    "Canarsie Yard": [{fleet:"R143 / R160A (L-line storage pool)",ranges:"Primary layup/storage for L trains; no separate fixed car-number block. East New York remains the maintenance and inspection base.",lines:"L"}],
+    "Rockaway Park Yard": [{fleet:"R211A (Pitkin-assigned; layup/storage)",ranges:"Pitkin-assigned R211A units stored/laid up here; no separate fixed car-number block published.",lines:"A, Rockaway Park Shuttle"}],
+    "Church Avenue Yard": [{fleet:"G-service trains (secondary storage)",ranges:"Overnight storage/layup; no separate fixed car-number block assigned to this facility.",lines:"G"}],
+    "Fresh Pond Yard": [{fleet:"M-service trains (secondary storage)",ranges:"Storage/layup; East New York is the maintenance base. No separate fixed car-number block assigned here.",lines:"M"}],
+    "36th–38th Street Yard": [{fleet:"W trains (overnight storage)",ranges:"Four W trains stored overnight; this is also a work-equipment yard, not a separate permanent passenger-fleet assignment.",lines:"W"}],
+    "137th Street Yard": [{fleet:"1-service trains (off-peak storage)",ranges:"Secondary storage; no separate fixed car-number block assigned to this facility.",lines:"1"}],
+    "174th Street Yard": [{fleet:"C-service trains (storage/layup)",ranges:"Secondary storage; no separate fixed car-number block assigned to this facility.",lines:"C"}],
+    "Lenox Avenue Yard": [{fleet:"R62 (3-service storage pool)",ranges:"Non-maintenance storage for 3 trains; no separate fixed car-number block published.",lines:"3"}],
+    "148th Street Yard": [{fleet:"3-service trains (storage)",ranges:"Storage/layup associated with the 3 service; also referred to in some facility records as the Lenox / 148th Street storage yard; no separate fixed car-number block published.",lines:"3"}],
+    "Linden Yard": [{fleet:"3-service trains (storage)",ranges:"Secondary storage shared with the 148th Street / Lenox-area storage facility; no separate fixed car-number block published.",lines:"3"}],
+    "Unionport Yard": [{fleet:"2 / 5-service trains (layup)",ranges:"Secondary layup associated with East 180th Street Yard; no separate fixed car-number block assigned here.",lines:"2, 5"}],
+    "Mosholu Yard": [{fleet:"R142",ranges:"1101–1200, 1210–1250, 7126–7180",lines:"4, 5"},{fleet:"R142A",ranges:"7591–7715, 7721–7790, 7796–7805",lines:"4"}],
+    "Clifton Yard": [{fleet:"R211S",ranges:"100–174",lines:"Staten Island Railway"}],
+    "Clifton Shops": [{fleet:"R211S",ranges:"100–174; same Staten Island Railway facility complex as Clifton Yard",lines:"Staten Island Railway"}],
     "Concourse Yard": [{fleet:"R68",ranges:"2500–2607, 2612–2739",lines:"B, D"},{fleet:"R211A",ranges:"3750–3759, 3770–3779, 3870–3889, 3910–3929",lines:"D"}],
-    "Coney Island Yard": [{fleet:"R46",ranges:"5482–5485, 5490–5493, 5498–5505, 5514–5517, 5522–5525, 5530–5533, 5538–5541, 5546–5549, 5554–5561, 5582–5585, 5598–5601, 5614–5617, 5622–5649, 5694–5709, 5726–5729, 5738–5741, 5750–5753, 5762–5765, 5782–5785, 5794–5797, 5814–5817, 5822–5829, 5834–5837, 5846–5849, 5870–5873, 5922–5925, 5934–5937, 5978–5981, 5994–5997, 6194–6197",lines:"N, Q, W"},{fleet:"R68",ranges:"2740–2847, 2852–2924",lines:"B, D, G"},{fleet:"R68A",ranges:"5001–5200",lines:"N, W"},{fleet:"R211A / R211T",ranges:"3430–3499, 3520–3609, 3625–3649, 3655–3749, 3760–3764, 3820–3829, 3840–3869, 3890–3909, 4040–4059",lines:"N, Q, W"}],
+    "Coney Island Yard": [{fleet:"R46",ranges:"5482–5485, 5490–5493, 5498–5505, 5514–5517, 5522–5525, 5530–5533, 5538–5541, 5546–5549, 5554–5561, 5582–5585, 5598–5601, 5614–5617, 5622–5649, 5694–5709, 5726–5729, 5738–5741, 5750–5753, 5762–5765, 5782–5785, 5794–5797, 5814–5817, 5822–5829, 5834–5837, 5846–5849, 5870–5873, 5922–5925, 5934–5937, 5978–5981, 5994–5997, 6194–6197",lines:"N, Q, W"},{fleet:"R68",ranges:"2740–2847, 2852–2924",lines:"N, Q, W, Franklin Avenue Shuttle"},{fleet:"R68A",ranges:"5001–5200",lines:"N, Q, W"},{fleet:"R211A",ranges:"3430–3499, 3520–3609, 3625–3649, 3655–3749, 3760–3764, 3820–3829, 3840–3869, 3890–3909",lines:"B, G"},{fleet:"R211T",ranges:"4040–4059",lines:"G"}],
     "Jamaica Yard": [{fleet:"R160A (5-car sets)",ranges:"8653–8712, 9233–9802",lines:"E, F, R"},{fleet:"R160B",ranges:"8713–9232, 9803–9942",lines:"E, F, R"},{fleet:"R211A (rotating loan units)",ranges:"Units rotated from the Pitkin Yard pool for CBTC testing",lines:"Testing/loan; not a permanent line allocation"}],
     "East New York Yard": [{fleet:"R143",ranges:"8101–8312",lines:"L"},{fleet:"R160A (4-car sets)",ranges:"8313–8652, 9943–9974",lines:"J, M, Z; some compatible sets may run on L"},{fleet:"R179",ranges:"3050–3137",lines:"J, Z"}]
 };
@@ -10110,6 +10124,10 @@ const busSpecificOverrides = {
     7269: { charging:"No passenger charging" },
     7140: { charging:"No passenger charging" },
     7218: { charging:"No passenger charging" },
+    7257: { charging:"No passenger charging" },
+    7134: { charging:"No passenger charging" },
+    7281: { charging:"No passenger charging" },
+    7746: { charging:"2× USB-A" },
     7860: { charging:"2× USB-A" },
     9313: { charging:"1× USB-A + 1× USB-C per pictured charging module", notes:"USB-C configuration directly documented on bus 9313 in Q11 service." }
 };
@@ -10339,7 +10357,7 @@ const SUBWAY_YARD_LOCATIONS = Object.freeze([
     "36th–38th Street Yard", "137th Street Yard", "148th Street Yard", "174th Street Yard",
     "Canarsie Yard", "Church Avenue Yard", "Clifton Yard",
     "Fresh Pond Yard", "Lenox Avenue Yard", "Linden Yard", "Mosholu Yard",
-    "Rockaway Park Yard", "Unionport Yard", "West Farms Yard", "Clifton Shops"
+    "Rockaway Park Yard", "Unionport Yard", "Clifton Shops"
 ]);
 function subwayYardOptionsHTML(){const names=[...new Set(SUBWAY_YARD_LOCATIONS)].sort((a,b)=>a.localeCompare(b));return '<option value="">Choose a subway yard / facility</option>'+names.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");}
 function setSubwayLocationMode(mode){
@@ -14944,6 +14962,11 @@ document.addEventListener("DOMContentLoaded", initializeRouteDropdowns);
 // not a claim that assignments cannot change between review dates.
 const databaseChangelog = {
     subway: [
+        { version: "Subway DB 2026.12.1", date: "Dec 8, 2026", changes: [
+            "Audited yard-specific fleet and service coverage; added verified Canarsie, Rockaway Park, Church Avenue, Fresh Pond, 36th–38th Street, 137th Street, 174th Street, Lenox / 148th Street, Linden, Unionport, and Clifton SIR facility roles.",
+            "Added Lefferts Blvd Shuttle to the R179 and R211A service lists at Pitkin Yard and to the R179 service list at 207th Street Yard.",
+            "Added Rockaway Park Shuttle to the Pitkin-based R211A service list, Franklin Avenue Shuttle to the Coney Island R68 assignment, corrected the 42nd Street Shuttle storage association to Livonia Yard, and refreshed Coney Island R211A/R211T route assignments."
+        ]},
         { version: "Subway DB 2026.09.1", date: "Sep 26, 2026", changes: [
             "Reviewed current fleet identification data and assignment notes.",
             "Updated current Subway route-assignment layer used by interactive service bullets.",
@@ -14951,6 +14974,10 @@ const databaseChangelog = {
         ]}
     ],
     bus: [
+        { version: "Bus DB 2026.12.1", date: "Dec 8, 2026", changes: [
+            "Added individual charging overrides for buses 7257, 7134, 7281, and 7746.",
+            "Kept all charging details as vehicle-specific exceptions rather than fleet-wide specifications."
+        ]},
         { version: "Bus DB 2026.09.3", date: "Sep 26, 2026", changes: [
             "Completed the current passenger-service depot assignment overlay used by Fleet Identifier.",
             "Updated individual vehicle status exceptions separately from fleet identity.",
