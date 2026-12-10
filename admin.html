@@ -496,6 +496,49 @@
     .route-dropdown-option:hover, .route-dropdown-option:focus, .route-dropdown-option.selected { background: #292929; outline: none; }
     .route-dropdown-option-text { color: #ddd; }
 
+  
+
+    .account-controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-top: 16px;
+    }
+    .account-control-card {
+      background: #141414;
+      border: 1px solid #303030;
+      border-radius: 10px;
+      padding: 16px;
+      min-width: 0;
+    }
+    .account-control-card h3 { margin: 0 0 12px; font-size: 16px; }
+    .account-control-card p { color: #999; line-height: 1.45; font-size: 13px; }
+    .account-control-card label { display: block; color: #aaa; font-size: 13px; margin: 10px 0 6px; }
+    .account-control-card input,
+    .account-control-card select {
+      width: 100%; min-height: 40px; padding: 9px 10px;
+      color: #fff; background: #202020; border: 1px solid #383838;
+      border-radius: 7px; font: inherit;
+    }
+    .account-control-card button:disabled { opacity: .45; cursor: not-allowed; }
+    .account-control-notice {
+      padding: 12px 14px; border: 1px solid #5b4a27; border-radius: 8px;
+      background: #211c12; color: #e7d3a5; line-height: 1.45; font-size: 13px;
+      margin: 12px 0;
+    }
+    .account-overview-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px; margin-top: 14px;
+    }
+    .account-overview-item { background: #202020; border-radius: 8px; padding: 12px; }
+    .account-overview-item span { display: block; color: #999; font-size: 12px; margin-bottom: 6px; }
+    .account-overview-item strong { display: block; overflow-wrap: anywhere; }
+    .manage-account-button { margin-left: 6px; }
+    @media (max-width: 600px) {
+      .account-control-card { padding: 13px; }
+      .manage-account-button { margin: 6px 0 0; }
+    }
+
   </style>
 </head>
 
@@ -666,6 +709,10 @@
           </tbody>
         </table>
       </div>
+      <div id="sightingsPagination" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="filter-button" id="moreSightingsButton">More</button>
+        <button type="button" class="filter-button" id="allSightingsButton">All</button>
+      </div>
     </div>
 
     <div id="sightingMovementSection" class="section">
@@ -687,6 +734,10 @@
       <div class="activity-heading"><h2>Movement History</h2><button id="refreshMovementHistoryButton" class="filter-button" type="button">Refresh History</button></div>
       <div id="movementHistoryCount" class="result-count"></div>
       <div class="table-wrap"><table><thead><tr><th>Vehicle</th><th>From</th><th>To</th><th>Moved</th><th>Status</th><th>Action</th></tr></thead><tbody id="movementHistoryTable"><tr><td colspan="6" class="empty">Loading movement history…</td></tr></tbody></table></div>
+      <div id="movementHistoryPagination" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="filter-button" id="moreMovementHistoryButton">More</button>
+        <button type="button" class="filter-button" id="allMovementHistoryButton">All</button>
+      </div>
     </div>
 
     <div id="unclassifiedSightingsSection" class="section">
@@ -860,6 +911,66 @@
             </tr>
           </tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- Account Controls -->
+    <div class="section" id="accountControlsSection">
+      <h2>Account Controls</h2>
+      <p class="subtitle">Select a user from User Management to review their account and system activity.</p>
+      <div id="managedAccountEmpty" class="empty">No account selected. Choose Manage beside a user above.</div>
+      <div id="managedAccountDetails" class="hidden">
+        <div class="account-overview-grid" id="managedAccountOverview"></div>
+        <div class="account-overview-grid" id="managedAccountSystemStats"></div>
+
+        <div class="account-control-notice" id="accountBackendNotice">
+          These controls call protected Supabase functions. Install the matching SQL migration before using them.
+        </div>
+
+        <div class="account-controls-grid">
+          <div class="account-control-card">
+            <h3>Streak Freeze</h3>
+            <p>Freeze one system at a time for any positive number of days. A freeze preserves an existing streak; it does not add sightings or progress.</p>
+            <label for="accountFreezeSystem">System</label>
+            <select id="accountFreezeSystem">
+              <option value="subway">Subway</option><option value="bus">Bus</option>
+              <option value="mnr">Metro-North</option><option value="lirr">LIRR</option>
+            </select>
+            <label for="accountFreezeDays">Number of days</label>
+            <input id="accountFreezeDays" type="number" min="1" step="1" placeholder="Enter days">
+            <button type="button" class="filter-button" id="accountApplyFreezeButton">Apply Freeze</button>
+            <button type="button" class="filter-button" id="accountExtendFreezeButton">Extend Freeze</button>
+            <button type="button" class="filter-button" id="accountEndFreezeButton">End Freeze Early</button>
+            <p id="accountFreezeStatus">Loading freeze information…</p>
+          </div>
+
+          <div class="account-control-card">
+            <h3>Restore Streak</h3>
+            <p>Separate from freezing. Restoration must be based on legitimate existing history and must not create fake sightings.</p>
+            <label for="accountRestoreSystem">System</label>
+            <select id="accountRestoreSystem">
+              <option value="subway">Subway</option><option value="bus">Bus</option>
+              <option value="mnr">Metro-North</option><option value="lirr">LIRR</option>
+            </select>
+            <label for="accountRestoreDays">Verified streak length</label>
+            <input id="accountRestoreDays" type="number" min="1" step="1" placeholder="Enter verified days">
+            <label for="accountRestoreThroughDate">Streak valid through</label>
+            <input id="accountRestoreThroughDate" type="date">
+            <button type="button" class="filter-button" id="accountRestoreButton">Restore Streak</button>
+            <p id="accountRestoreStatus">Restoration requires saved sighting history and is recorded separately from sightings.</p>
+          </div>
+
+          <div class="account-control-card">
+            <h3>Delete Account</h3>
+            <p>Account deletion must run through a protected server-side function. It will never use a service-role key in this page.</p>
+            <button type="button" class="delete-button" id="accountDeleteButton">Delete Account</button>
+          </div>
+        </div>
+
+        <div class="section" style="margin-top:16px; margin-bottom:0; padding:16px;">
+          <h3 style="margin-top:0;">Admin Audit History</h3>
+          <div id="managedAccountAudit" class="empty">Loading audit history…</div>
+        </div>
       </div>
     </div>
 
@@ -1066,6 +1177,7 @@
     let alertDecisionReports = [];
     let currentAdminProfile = null;
     let currentAdminSystem = "subway";
+    let selectedManagedProfileId = null;
 
     let statusResetTimer = null;
 
@@ -1245,6 +1357,10 @@
       else profiles = profilesData || [];
       loadDashboard(profile);
       loadUsers();
+      if (selectedManagedProfileId) {
+        const selectedProfile = profiles.find(item => item.id === selectedManagedProfileId);
+        if (selectedProfile) renderManagedAccount(selectedProfile);
+      }
       await loadAdminActivity();
       await loadMissingCarReports();
       await loadIncorrectInformationReports();
@@ -2277,6 +2393,8 @@
     };
     const ADMIN_SYSTEM_LABELS = { subway: "Subway", bus: "Bus", lirr: "LIRR", mnr: "Metro-North" };
     const selectedSightingIds = new Set();
+    let recentSightingsVisibleLimit = 6;
+    let movementHistoryVisibleLimit = 6;
     function sightingSelectionKey(row) {
       return `${row?.__adminSourceSystem || "subway"}:${String(row?.id ?? "")}`;
     }
@@ -2481,23 +2599,28 @@
       }
     }
 
-    async function loadMovementHistory() {
+    async function loadMovementHistory(forceRefresh = true) {
       const table = document.getElementById("movementHistoryTable");
       const count = document.getElementById("movementHistoryCount");
       if (!table) return;
       table.innerHTML = '<tr><td colspan="6" class="empty">Loading movement history…</td></tr>';
-      const { data, error } = await supabaseClient.from("sighting_move_history").select("*").order("moved_at", { ascending: false }).limit(100);
+      const { data, error } = await supabaseClient.from("sighting_move_history").select("*").order("moved_at", { ascending: false });
       if (error) {
         console.error("Movement history load failed:", error);
         table.innerHTML = `<tr><td colspan="6" class="empty">Could not load movement history: ${String(error.message || error).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}</td></tr>`;
         if (count) count.textContent = "";
         return;
       }
-      const rows = data || [];
-      if (count) count.textContent = `${rows.length} recent movement${rows.length === 1 ? "" : "s"}`;
+      const rows = (data || []).filter(item => item.source_system === currentAdminSystem || item.target_system === currentAdminSystem);
+      const visibleRows = rows.slice(0, movementHistoryVisibleLimit);
+      if (count) count.textContent = `Showing ${visibleRows.length} of ${rows.length} movements involving ${systemLabel(currentAdminSystem)}`;
       table.innerHTML = "";
-      if (!rows.length) { table.innerHTML = '<tr><td colspan="6" class="empty">No sightings have been moved yet.</td></tr>'; return; }
-      rows.forEach(item => {
+      const moreButton = document.getElementById("moreMovementHistoryButton");
+      const allButton = document.getElementById("allMovementHistoryButton");
+      if (moreButton) moreButton.classList.toggle("hidden", visibleRows.length >= rows.length);
+      if (allButton) allButton.classList.toggle("hidden", visibleRows.length >= rows.length || rows.length <= 6);
+      if (!rows.length) { table.innerHTML = '<tr><td colspan="6" class="empty">No movement history for this system yet.</td></tr>'; return; }
+      visibleRows.forEach(item => {
         const tr = document.createElement("tr");
         const snap = item.original_snapshot || {};
         const parent = snap.parent || snap.sighting || snap;
@@ -2532,7 +2655,11 @@
       document.querySelectorAll(".sighting-move-checkbox").forEach(box => { box.checked = event.target.checked; if (box.checked) selectedSightingIds.add(box.dataset.selectionKey); else selectedSightingIds.delete(box.dataset.selectionKey); });
       syncMovementSelectionUI();
     });
-    document.getElementById("refreshMovementHistoryButton")?.addEventListener("click", loadMovementHistory);
+    document.getElementById("refreshMovementHistoryButton")?.addEventListener("click", () => { movementHistoryVisibleLimit = 6; loadMovementHistory(true); });
+    document.getElementById("moreMovementHistoryButton")?.addEventListener("click", () => { movementHistoryVisibleLimit = movementHistoryVisibleLimit === 6 ? 10 : movementHistoryVisibleLimit + 10; loadMovementHistory(false); });
+    document.getElementById("allMovementHistoryButton")?.addEventListener("click", () => { movementHistoryVisibleLimit = Number.POSITIVE_INFINITY; loadMovementHistory(false); });
+    document.getElementById("moreSightingsButton")?.addEventListener("click", () => { recentSightingsVisibleLimit = recentSightingsVisibleLimit === 6 ? 10 : recentSightingsVisibleLimit + 10; loadDashboard(currentAdminProfile); });
+    document.getElementById("allSightingsButton")?.addEventListener("click", () => { recentSightingsVisibleLimit = Number.POSITIVE_INFINITY; loadDashboard(currentAdminProfile); });
 
     function loadDashboard(profile) {
       const systemSightings = sightings.filter(s => sightingSystem(s) === currentAdminSystem);
@@ -2589,10 +2716,12 @@
       });
 
       const sightingCount = document.getElementById("sightingResultCount");
-      if (sightingCount) {
-        sightingCount.textContent =
-          `Showing ${filteredSightings.length} of ${systemSightings.length} ${systemSightings.length === 1 ? "sighting" : "sightings"}`;
-      }
+      const visibleSightings = filteredSightings.slice(0, recentSightingsVisibleLimit);
+      if (sightingCount) sightingCount.textContent = `Showing ${visibleSightings.length} of ${filteredSightings.length} matching ${filteredSightings.length === 1 ? "sighting" : "sightings"}`;
+      const moreSightings = document.getElementById("moreSightingsButton");
+      const allSightings = document.getElementById("allSightingsButton");
+      if (moreSightings) moreSightings.classList.toggle("hidden", visibleSightings.length >= filteredSightings.length);
+      if (allSightings) allSightings.classList.toggle("hidden", visibleSightings.length >= filteredSightings.length || filteredSightings.length <= 6);
 
       if (!filteredSightings.length) {
         const row = document.createElement("tr");
@@ -2607,7 +2736,7 @@
         table.appendChild(row);
 
       } else {
-        filteredSightings
+        visibleSightings
           .forEach(sighting => {
             const row =
               document.createElement("tr");
@@ -3113,11 +3242,225 @@
         }
 
         actionsCell.appendChild(adminButton);
+
+        const manageButton = document.createElement("button");
+        manageButton.type = "button";
+        manageButton.className = "filter-button manage-account-button";
+        manageButton.textContent = "Manage";
+        manageButton.addEventListener("click", () => selectManagedAccount(profile));
+        actionsCell.appendChild(manageButton);
+
         row.appendChild(actionsCell);
         table.appendChild(row);
       });
     }
 
+
+    function selectManagedAccount(profile) {
+      if (!profile?.id) return;
+      selectedManagedProfileId = profile.id;
+      renderManagedAccount(profile);
+      document.getElementById("accountControlsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function renderManagedAccount(profile) {
+      const empty = document.getElementById("managedAccountEmpty");
+      const details = document.getElementById("managedAccountDetails");
+      const overview = document.getElementById("managedAccountOverview");
+      const systemStats = document.getElementById("managedAccountSystemStats");
+      if (!profile || !overview || !systemStats) return;
+
+      empty?.classList.add("hidden");
+      details?.classList.remove("hidden");
+      overview.replaceChildren();
+      systemStats.replaceChildren();
+
+      const overviewValues = [
+        ["Username", profile.username || "—"],
+        ["Display name", profile.display_name || "—"],
+        ["Joined", profile.created_at ? new Date(profile.created_at).toLocaleDateString() : "—"],
+        ["Admin access", profile.admin === true ? "Yes" : "No"]
+      ];
+      overviewValues.forEach(([label, value]) => {
+        const item = document.createElement("div");
+        item.className = "account-overview-item";
+        const caption = document.createElement("span");
+        caption.textContent = label;
+        const strong = document.createElement("strong");
+        strong.textContent = value;
+        item.append(caption, strong);
+        overview.appendChild(item);
+      });
+
+      const systems = [
+        ["subway", "Subway"], ["bus", "Bus"], ["mnr", "Metro-North"], ["lirr", "LIRR"]
+      ];
+      systems.forEach(([system, label]) => {
+        const userSightings = sightings.filter(item =>
+          item.user_id === profile.id && sightingSystem(item) === system
+        );
+        const latest = userSightings.reduce((value, item) => {
+          const date = item.created_at || item.timestamp || item.sighted_at;
+          if (!date) return value;
+          const parsed = new Date(date);
+          return !value || parsed > value ? parsed : value;
+        }, null);
+        const item = document.createElement("div");
+        item.className = "account-overview-item";
+        const caption = document.createElement("span");
+        caption.textContent = `${label} sightings`;
+        const strong = document.createElement("strong");
+        strong.textContent = String(userSightings.length);
+        const latestLine = document.createElement("span");
+        latestLine.style.marginTop = "6px";
+        latestLine.textContent = latest ? `Latest: ${latest.toLocaleDateString()}` : "No saved sightings";
+        item.append(caption, strong, latestLine);
+        systemStats.appendChild(item);
+      });
+
+      const freezeSystem = document.getElementById("accountFreezeSystem");
+      const restoreSystem = document.getElementById("accountRestoreSystem");
+      if (freezeSystem) freezeSystem.value = "subway";
+      if (restoreSystem) restoreSystem.value = "subway";
+      loadManagedAccountControls(profile.id);
+    }
+
+    const MANAGED_SYSTEMS = ["subway", "bus", "mnr", "lirr"];
+    const MANAGED_SYSTEM_LABELS = { subway:"Subway", bus:"Bus", mnr:"Metro-North", lirr:"LIRR" };
+
+    async function callAccountAdminRpc(name, args) {
+      const { data, error } = await supabaseClient.rpc(name, args);
+      if (error) throw error;
+      return data;
+    }
+
+    async function loadManagedAccountControls(userId) {
+      const freezeStatus = document.getElementById("accountFreezeStatus");
+      const restoreStatus = document.getElementById("accountRestoreStatus");
+      const audit = document.getElementById("managedAccountAudit");
+      const backendNotice = document.getElementById("accountBackendNotice");
+      if (backendNotice) backendNotice.textContent = "Checking the Supabase account-controls migration…";
+      if (freezeStatus) freezeStatus.textContent = "Loading freezes…";
+      if (audit) audit.textContent = "Loading audit history…";
+      try {
+        const system = document.getElementById("accountFreezeSystem")?.value || "subway";
+        const { data, error } = await supabaseClient.from("streak_freezes")
+          .select("id, system, start_date, end_date, cancelled_at")
+          .eq("user_id", userId).eq("system", system).is("cancelled_at", null)
+          .order("start_date", { ascending:false }).limit(10);
+        if (error) throw error;
+        const today = new Date(); today.setHours(0,0,0,0);
+        const active = (data || []).find(row => new Date(`${row.end_date}T00:00:00`) >= today);
+        if (freezeStatus) freezeStatus.textContent = active
+          ? `${MANAGED_SYSTEM_LABELS[system]} freeze: ${active.start_date} through ${active.end_date}.`
+          : `No active ${MANAGED_SYSTEM_LABELS[system]} freeze.`;
+        if (backendNotice) backendNotice.textContent = "Streak freeze table detected. Verifying admin functions…";
+        const extend = document.getElementById("accountExtendFreezeButton");
+        const end = document.getElementById("accountEndFreezeButton");
+        if (extend) extend.disabled = !active;
+        if (end) end.disabled = !active;
+      } catch (error) {
+        if (freezeStatus) freezeStatus.textContent = `Freeze data unavailable: ${error.message || error}. Apply the SQL migration if the table is missing.`;
+        ["accountApplyFreezeButton","accountExtendFreezeButton","accountEndFreezeButton","accountRestoreButton","accountDeleteButton"].forEach(id=>{const b=document.getElementById(id);if(b)b.disabled=true;});
+      }
+      try {
+        const { data, error } = await supabaseClient.rpc("admin_get_account_audit", { target_user_id:userId });
+        if (error) throw error;
+        if (backendNotice) backendNotice.textContent = "Supabase migration detected. Account-control backend is available.";
+        if (audit) {
+          const rows = Array.isArray(data) ? data : [];
+          audit.replaceChildren();
+          if (!rows.length) { audit.textContent = "No admin actions recorded for this account."; }
+          else rows.forEach(entry => {
+            const item = document.createElement("div"); item.className = "activity-item";
+            const icon = document.createElement("div"); icon.className = "activity-icon"; icon.textContent = "•";
+            const body = document.createElement("div");
+            const title = document.createElement("div"); title.className = "activity-title"; title.textContent = String(entry.action || "Admin action").replaceAll("_"," ");
+            const detail = document.createElement("div"); detail.className = "activity-detail"; detail.textContent = `${entry.actor_username || "Admin"}${entry.system ? ` · ${MANAGED_SYSTEM_LABELS[entry.system] || entry.system}` : ""}${entry.details ? ` · ${JSON.stringify(entry.details)}` : ""}`;
+            body.append(title,detail);
+            const time = document.createElement("div"); time.className = "activity-time"; time.textContent = entry.created_at ? new Date(entry.created_at).toLocaleString() : "";
+            item.append(icon,body,time); audit.appendChild(item);
+          });
+        }
+      } catch (error) {
+        if (audit) audit.textContent = `Audit history unavailable: ${error.message || error}.`;
+        if (backendNotice) backendNotice.textContent = `Admin functions unavailable: ${error.message || error}. Confirm the migration completed and refresh the page.`;
+      }
+      try {
+        const restoreSystem = document.getElementById("accountRestoreSystem")?.value || "subway";
+        const { data: restoration, error: restorationError } = await supabaseClient.from("streak_restorations")
+          .select("restored_streak_days, through_date, created_at")
+          .eq("user_id", userId).eq("system", restoreSystem)
+          .order("created_at", { ascending:false }).limit(1).maybeSingle();
+        if (restorationError) throw restorationError;
+        if (restoreStatus) restoreStatus.textContent = restoration
+          ? `Latest restoration: ${restoration.restored_streak_days} days through ${restoration.through_date}. Recorded ${new Date(restoration.created_at).toLocaleString()}.`
+          : `No ${MANAGED_SYSTEM_LABELS[restoreSystem]} restoration recorded. Restorations never insert sightings.`;
+      } catch (error) { if (restoreStatus) restoreStatus.textContent = `Restoration history unavailable: ${error.message || error}.`; }
+    }
+
+    async function runManagedAccountAction(buttonId, busyText, action) {
+      const button = document.getElementById(buttonId);
+      const profile = profiles.find(item => item.id === selectedManagedProfileId);
+      if (!profile || !currentAdminProfile) { setStatus("Select an account first.","error",4000); return; }
+      if (button) { button.disabled = true; button.dataset.originalText = button.textContent; button.textContent = busyText; }
+      let actionSucceeded = false;
+      try {
+        await action(profile);
+        actionSucceeded = true;
+        setStatus("Account action completed.","success",3500);
+        await loadManagedAccountControls(profile.id);
+      } catch (error) {
+        console.error("Managed account action failed:",error);
+        const message = `Action failed: ${error.message || error}.`;
+        const target = buttonId.includes("Restore") ? document.getElementById("accountRestoreStatus") : document.getElementById("accountFreezeStatus");
+        if (target) target.textContent = message;
+        setStatus(`Account action failed: ${error.message || error}.`,"error",9000);
+      } finally { if(button){button.textContent=button.dataset.originalText||button.textContent;if(!actionSucceeded)button.disabled=false;} }
+    }
+
+    async function applyManagedFreeze(extend=false) {
+      const system=document.getElementById("accountFreezeSystem").value;
+      const days=Number(document.getElementById("accountFreezeDays").value);
+      if(!MANAGED_SYSTEMS.includes(system)||!Number.isInteger(days)||days<1) { setStatus("Enter a positive whole number of days.","error",4500); return; }
+      await runManagedAccountAction(extend?"accountExtendFreezeButton":"accountApplyFreezeButton",extend?"Extending…":"Applying…",async profile=>{
+        await callAccountAdminRpc(extend?"admin_extend_streak_freeze":"admin_create_streak_freeze",{target_user_id:profile.id,target_system:system,days_to_add:days});
+      });
+    }
+
+    async function endManagedFreeze() {
+      const system=document.getElementById("accountFreezeSystem").value;
+      if(!MANAGED_SYSTEMS.includes(system)) { setStatus("Choose a valid system.","error",4500); return; }
+      if(!window.confirm(`End the ${MANAGED_SYSTEM_LABELS[system]} freeze early?`)) return;
+      await runManagedAccountAction("accountEndFreezeButton","Ending…",async profile=>{
+        await callAccountAdminRpc("admin_end_streak_freeze",{target_user_id:profile.id,target_system:system});
+      });
+    }
+
+    async function restoreManagedStreak() {
+      const system=document.getElementById("accountRestoreSystem").value;
+      const days=Number(document.getElementById("accountRestoreDays").value);
+      const through=document.getElementById("accountRestoreThroughDate").value;
+      if(!MANAGED_SYSTEMS.includes(system)||!Number.isInteger(days)||days<1||!through) { setStatus("Enter a valid system, positive streak length, and end date.","error",5000); return; }
+      if(!window.confirm(`Restore ${days} ${MANAGED_SYSTEM_LABELS[system]} streak days through ${through}? Verify the user's legitimate history first.`)) return;
+      await runManagedAccountAction("accountRestoreButton","Restoring…",async profile=>{
+        await callAccountAdminRpc("admin_restore_streak",{target_user_id:profile.id,target_system:system,restored_streak_days:days,through_date:through});
+      });
+    }
+
+    async function deleteManagedAccount() {
+      const profile=profiles.find(item=>item.id===selectedManagedProfileId);
+      if(!profile) return;
+      if(profile.id===currentAdminProfile?.id) { setStatus("You cannot delete your own signed-in admin account here.","error",5000); return; }
+      const typed=window.prompt(`This permanently deletes ${profile.username || "this account"}. Type DELETE to confirm.`);
+      if(typed!=="DELETE") return;
+      await runManagedAccountAction("accountDeleteButton","Deleting…",async target=>{
+        await callAccountAdminRpc("admin_delete_account",{target_user_id:target.id});
+        profiles=profiles.filter(item=>item.id!==target.id); selectedManagedProfileId=null; loadUsers();
+        document.getElementById("managedAccountDetails")?.classList.add("hidden");
+        document.getElementById("managedAccountEmpty").classList.remove("hidden");
+      });
+    }
 
     function populateSightingFilters() {
       const fleetSelect = document.getElementById("fleetFilter");
@@ -3161,9 +3504,12 @@
       document.getElementById("sightingSearch").value = "";
       document.getElementById("fleetFilter").value = "";
       document.getElementById("lineFilter").value = "";
+      recentSightingsVisibleLimit = 6;
+      movementHistoryVisibleLimit = 6;
       populateSightingFilters();
       selectedSightingIds.clear();
       loadDashboard(currentAdminProfile);
+      loadMovementHistory();
       if (currentAdminSystem === "bus") loadBusAssignmentReports();
     }
 
@@ -3177,7 +3523,7 @@
       document.getElementById("refreshSightingsButton")?.addEventListener("click", refreshSightingsForCurrentSystem);
       ["sightingSearch", "fleetFilter", "lineFilter"].forEach(id => {
         const el = document.getElementById(id);
-        el?.addEventListener(id === "sightingSearch" ? "input" : "change", () => loadDashboard(currentAdminProfile));
+        el?.addEventListener(id === "sightingSearch" ? "input" : "change", () => { recentSightingsVisibleLimit = 6; loadDashboard(currentAdminProfile); });
       });
       ["userSearch", "adminFilter"].forEach(id => {
         const el = document.getElementById(id);
@@ -3187,6 +3533,7 @@
         document.getElementById("sightingSearch").value = "";
         document.getElementById("fleetFilter").value = "";
         document.getElementById("lineFilter").value = "";
+        recentSightingsVisibleLimit = 6;
         loadDashboard(currentAdminProfile);
       });
       document.getElementById("clearUserFilters")?.addEventListener("click", () => {
@@ -3194,6 +3541,13 @@
         document.getElementById("adminFilter").value = "";
         loadUsers();
       });
+      document.getElementById("accountApplyFreezeButton")?.addEventListener("click", () => applyManagedFreeze(false));
+      document.getElementById("accountExtendFreezeButton")?.addEventListener("click", () => applyManagedFreeze(true));
+      document.getElementById("accountEndFreezeButton")?.addEventListener("click", endManagedFreeze);
+      document.getElementById("accountRestoreButton")?.addEventListener("click", restoreManagedStreak);
+      document.getElementById("accountDeleteButton")?.addEventListener("click", deleteManagedAccount);
+      document.getElementById("accountFreezeSystem")?.addEventListener("change", () => { if(selectedManagedProfileId) loadManagedAccountControls(selectedManagedProfileId); });
+      document.getElementById("accountRestoreSystem")?.addEventListener("change", () => { if(selectedManagedProfileId) loadManagedAccountControls(selectedManagedProfileId); });
 
       document.getElementById("activitySearch")
         ?.addEventListener("input", renderAdminActivity);

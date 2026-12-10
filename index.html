@@ -10129,7 +10129,14 @@ const busSpecificOverrides = {
     7281: { charging:"No passenger charging" },
     7746: { charging:"2× USB-A" },
     7860: { charging:"2× USB-A" },
-    9313: { charging:"1× USB-A + 1× USB-C per pictured charging module", notes:"USB-C configuration directly documented on bus 9313 in Q11 service." }
+    9313: { charging:"1× USB-A + 1× USB-C per pictured charging module", notes:"USB-C configuration directly documented on bus 9313 in Q11 service." },
+    435: { charging:"No passenger charging" },
+    7283: { charging:"No passenger charging" },
+    7108: { charging:"No passenger charging" },
+    372: { charging:"No passenger charging" },
+    7275: { charging:"No passenger charging" },
+    7750: { charging:"2× USB-A" },
+    9158: { charging:"2× USB-A" }
 };
 
 // Phase 5.3F-U3 — individual current-status exceptions from the September 2026 depot audit.
@@ -13124,6 +13131,48 @@ function escapeHTML(value) {
 }
 
 let mySightingsData = [];
+let myStreakFreezeRanges = [];
+let myStreakRestoration = null;
+
+function localStreakDateKey(date = new Date()) {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+async function loadMyStreakAdjustments(userId) {
+    myStreakFreezeRanges = [];
+    myStreakRestoration = null;
+    if (!userId || !supabaseClient) return;
+
+    const system = normalizeFleetSystemKey(activeFleetSystem);
+    const [freezesResult, restorationResult] = await Promise.all([
+        supabaseClient.from("streak_freezes")
+            .select("start_date, end_date")
+            .eq("user_id", userId)
+            .eq("system", system)
+            .is("cancelled_at", null)
+            .order("start_date", { ascending: true }),
+        supabaseClient.from("streak_restorations")
+            .select("restored_streak_days, through_date, created_at")
+            .eq("user_id", userId)
+            .eq("system", system)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+    ]);
+
+    if (freezesResult.error) {
+        // The app remains usable before the streak migration is installed.
+        console.warn("Streak freeze records could not be loaded:", freezesResult.error.message || freezesResult.error);
+    } else {
+        myStreakFreezeRanges = (freezesResult.data || []).filter(row => row.start_date && row.end_date);
+    }
+
+    if (restorationResult.error) {
+        console.warn("Streak restoration record could not be loaded:", restorationResult.error.message || restorationResult.error);
+    } else {
+        myStreakRestoration = restorationResult.data || null;
+    }
+}
 
 async function loadMySightings() {
     const status = document.getElementById("mySightingsStatus");
@@ -13132,6 +13181,8 @@ async function loadMySightings() {
     list.innerHTML = "";
 
     if (fleetIdentifierTestMode) {
+        myStreakFreezeRanges = [];
+        myStreakRestoration = null;
         mySightingsData = getActiveTestSightings(activeFleetSystem);
         mySightingsData = mySightingsData.map(row => ({...row, consist_cars:Array.isArray(row.consist_cars)&&row.consist_cars.length?row.consist_cars:[String(row.car_number)]}));
         status.textContent = mySightingsData.length ? `${mySightingsData.length} test sighting${mySightingsData.length===1?"":"s"}.` : "No test sightings yet.";
@@ -13163,6 +13214,10 @@ async function loadMySightings() {
         status.textContent = `Could not load your sightings: ${sightingsResult.error.message || "Unknown database error"}`;
         return;
     }
+
+    // Freeze and restoration records are scoped to this user and the selected
+    // fleet system. They affect streak continuity only, never sighting totals.
+    await loadMyStreakAdjustments(session.user.id);
 
     // Consist data is supplemental. A problem loading it must never prevent
     // the user's normal sightings from loading.
@@ -13315,29 +13370,61 @@ function updateSightingsStats() {
         if (latestEl) latestEl.textContent = "—";
     }
 
-    // A streak counts consecutive local calendar days with at least one saved sighting.
-    // Multiple sightings on the same day count as one streak day.
-    const dayKeys = [...new Set(validDates.map(d => {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const day = String(d.getDate()).padStart(2, "0");
-        return `${y}-${m}-${day}`;
-    }))].sort();
-
+    // Streak continuity is based on saved-sighting days plus admin-approved
+    // freeze days and a separately recorded restoration baseline. Freeze and
+    // restoration days never create sightings or change any other statistic.
+    const actualSightingDayKeys = new Set(validDates.map(localStreakDateKey));
+    const streakDayKeys = new Set(actualSightingDayKeys);
     const dayNumber = key => {
         const [y, m, d] = key.split("-").map(Number);
         return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
     };
+    const dateFromKey = key => {
+        const [y, m, d] = String(key).split("-").map(Number);
+        return new Date(y, m - 1, d, 12, 0, 0, 0);
+    };
 
+    const restoration = myStreakRestoration;
+    const restorationDay = restoration?.through_date ? String(restoration.through_date).slice(0, 10) : "";
+    const restorationDays = Number(restoration?.restored_streak_days || 0);
+    const eligibleAnchors = [...actualSightingDayKeys];
+    if (restorationDay && Number.isInteger(restorationDays) && restorationDays > 0 && restorationDay <= localStreakDateKey()) {
+        eligibleAnchors.push(restorationDay);
+        // This is a streak baseline, not a fabricated sighting record.
+        streakDayKeys.add(restorationDay);
+    }
+    const earliestStreakAnchor = eligibleAnchors.sort()[0] || "";
+
+    for (const range of myStreakFreezeRanges) {
+        if (!range?.start_date || !range?.end_date || !earliestStreakAnchor) continue;
+        let cursor = dateFromKey(range.start_date > earliestStreakAnchor ? range.start_date : earliestStreakAnchor);
+        const recordedEnd = dateFromKey(range.end_date);
+        const today = new Date();
+        const last = recordedEnd > today ? new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12) : recordedEnd;
+        if (Number.isNaN(cursor.getTime()) || Number.isNaN(last.getTime()) || last < cursor) continue;
+        // Future freeze dates do not count until those calendar days arrive.
+        while (cursor <= last) {
+            streakDayKeys.add(localStreakDateKey(cursor));
+            cursor.setDate(cursor.getDate() + 1);
+        }
+    }
+
+    const dayKeys = [...streakDayKeys].sort();
     let longestStreak = 0;
     let runningStreak = 0;
     let previousDayNumber = null;
 
     for (const key of dayKeys) {
         const currentDayNumber = dayNumber(key);
-        runningStreak = previousDayNumber !== null && currentDayNumber === previousDayNumber + 1
-            ? runningStreak + 1
-            : 1;
+        if (restorationDay && key === restorationDay && restorationDays > 0) {
+            // The admin-restored value is the verified streak length through
+            // this date; subsequent consecutive days extend that baseline.
+            runningStreak = restorationDays;
+        } else {
+            runningStreak = previousDayNumber !== null && currentDayNumber === previousDayNumber + 1
+                ? runningStreak + 1
+                : 1;
+        }
         longestStreak = Math.max(longestStreak, runningStreak);
         previousDayNumber = currentDayNumber;
     }
@@ -13345,17 +13432,25 @@ function updateSightingsStats() {
     let currentStreak = 0;
     if (dayKeys.length) {
         const today = new Date();
-        const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+        const todayKey = localStreakDateKey(today);
         const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-        const yesterdayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+        const yesterdayKey = localStreakDateKey(yesterday);
         const lastKey = dayKeys[dayKeys.length - 1];
 
-        // Keep the streak alive through today if the most recent sighting was today or yesterday.
+        // A streak remains current when its latest continuity day is today or
+        // yesterday. Frozen dates count only for continuity, not activity.
         if (lastKey === todayKey || lastKey === yesterdayKey) {
-            currentStreak = 1;
+            let suffixStart = dayKeys.length - 1;
             for (let i = dayKeys.length - 1; i > 0; i--) {
-                if (dayNumber(dayKeys[i]) === dayNumber(dayKeys[i - 1]) + 1) currentStreak++;
+                if (dayNumber(dayKeys[i]) === dayNumber(dayKeys[i - 1]) + 1) suffixStart = i - 1;
                 else break;
+            }
+            currentStreak = dayKeys.length - suffixStart;
+            if (restorationDay && restorationDays > 0) {
+                const restoreIndex = dayKeys.indexOf(restorationDay);
+                if (restoreIndex >= suffixStart) {
+                    currentStreak = restorationDays + (dayKeys.length - 1 - restoreIndex);
+                }
             }
         }
     }
