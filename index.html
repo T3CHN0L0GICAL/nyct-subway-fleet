@@ -7250,7 +7250,9 @@ function busListedRoutesForVehicle(number){
 }
 function sightingAssignmentStatus(system,row){
     const fleet=String(row?.fleet||"").trim(), service=String(row?.line||"").trim();
-    if(!fleet||!service||fleet==="TEST"||service==="TEST"||normalizedListedService(service)==="NIS") return {checkable:false,outside:false};
+    const subwayShuttle=getSubwayShuttleCatalogEntry(service);
+    const isSubwayShuttle=!!subwayShuttle || /^T000$/i.test(service) || /^T\d{1,3}$/i.test(service) && !!SUBWAY_SHUTTLE_CATALOG?.[service.toUpperCase()];
+    if(!fleet||!service||fleet==="TEST"||service==="TEST"||normalizedListedService(service)==="NIS"||(system==="bus"&&isSubwayShuttle)) return {checkable:false,outside:false};
     if(system==="subway") {
         const hasListing=Object.values(subwayCurrentLineFleets).some(fleets=>fleets.includes(fleet));
         if(!hasListing) return {checkable:false,outside:false};
@@ -10031,7 +10033,7 @@ const busFleetData = [
     { ranges:[[2400,2489]], model:"Prevost X3-45 Commuter (1st Generation)", builder:"Prevost", years:"2011–2012", length:"45 ft coach", powertrain:"Diesel", fleetSize:"90 buses", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Older NYCT express-coach fleet; active count changes as retirements proceed." },
     { ranges:[[2490,2789]], model:"Prevost X3-45 Commuter (1st Generation)", builder:"Prevost", years:"2014–2016", length:"45 ft coach", powertrain:"Diesel", fleetSize:"300 buses", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"NYCT express-coach fleet." },
     { ranges:[[3000,3474],[4300,4329]], model:"Motor Coach Industries D4500CL", builder:"Motor Coach Industries", years:"2004–2007", length:"45 ft coach", powertrain:"Diesel", fleetSize:"505 numbered positions across the original 3000–3474 and 4300–4329 blocks", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Older MTA Bus express-coach fleet; many units have retired." },
-    { ranges:[[185,672]], model:"New Flyer C40LF", builder:"New Flyer", years:"2011–2013", length:"40 ft", powertrain:"CNG", fleetSize:"488 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Assignment details can change by individual bus." },
+    { ranges:[[185,672]], model:"New Flyer C40LF", builder:"New Flyer", years:"2011–2013", length:"40 ft", powertrain:"CNG", fleetSize:"488 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Built before passenger charging requirements were implemented. All C40LFs have no passenger charging; assignment details can change by individual bus." },
     { ranges:[[4343,4702]], model:"Orion VII Next Generation Hybrid", builder:"Orion Bus Industries", years:"2009–2010", length:"40 ft", powertrain:"Diesel-electric hybrid", fleetSize:"360 buses in original numbered range; active roster is now a retirement-era subset", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Retirement-era fleet. Individual active units are non-contiguous; depot assignment is handled separately from fleet identity." },
     { ranges:[[7000,7089]], model:"Orion VII EPA10", builder:"Orion Bus Industries", years:"2011", length:"40 ft", powertrain:"Diesel", fleetSize:"90 buses (original numbered range)", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Third-generation Orion VII order." },
     { ranges:[[8000,8089]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2011", length:"40 ft", powertrain:"Diesel", fleetSize:"90 buses (original numbered range)", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Third-generation LFS order." },
@@ -10212,6 +10214,22 @@ function findBusFleet(number) {
     return busFleetData.find(fleet => fleet.ranges.some(([a,b]) => number >= a && number <= b)) || null;
 }
 
+function busPassengerCharging(number,data,specific={}){
+    if(specific?.charging) return specific.charging;
+    if(!data) return "Not yet verified";
+    const model=String(data.model||"");
+    const yearText=String(data.years||"");
+    // Charging hardware is assigned by the specific production block, not
+    // by assuming every bus of a model received the same equipment.
+    if(/C40LF/i.test(model)) return "No passenger charging";
+    if(/XD40/i.test(model)){
+        if(Number(number)>=7500&&Number(number)<=7900) return "2× USB-A";
+        if(Number(number)>=9200&&Number(number)<=9300) return "1× USB-A + 1× USB-C";
+    }
+    if(/XE40/i.test(model)&&/2024|2025|2026/.test(yearText)) return "1× USB-A + 1× USB-C";
+    return data.charging||"Not yet verified";
+}
+
 function busRangeText(ranges) {
     return ranges.map(([a,b]) => a === b ? String(a) : `${a}–${b}`).join(", ");
 }
@@ -10277,7 +10295,7 @@ async function identifyBus() {
                     </div>
                     <input id="busSightingLocation" type="text" maxlength="120" autocomplete="off" placeholder="Search Stop Av / Stop St" oninput="handleBusLocationInput()" onfocus="handleBusLocationInput()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
                     <div id="busSavedLocationsWrap" class="hidden" style="margin-top:8px;"><div id="busSavedLocationPicker" class="hidden"><label for="busSavedLocationSelect">Saved custom locations</label><select id="busSavedLocationSelect" onchange="chooseSavedBusLocation(this.value)" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"></select></div><button type="button" onclick="saveCurrentBusLocation()" style="margin-top:8px;">Save this location</button><div id="busSavedLocationStatus" class="account-small-note" aria-live="polite"></div></div>
-                    <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML()}</select></div>
+                    <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><input type="search" placeholder="Search depots (optional)" aria-label="Search bus depots" oninput="filterFacilitySelect('busFacilitySelect',this.value)" style="width:100%;padding:10px;margin:6px 0;"><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML(pendingBusSighting?.busNumber)}</select></div>
                     <div id="busStopSearchNote" class="account-small-note" style="margin-top:6px;">Test mode has one dropdown stop: Stop Av / Stop St.</div>
                     <div id="busStopResults" class="bus-stop-results hidden" role="listbox" aria-label="Matching test bus stops"></div>
                 </div>
@@ -10322,7 +10340,7 @@ async function identifyBus() {
             <div class="label">Fleet / order size</div><div>${escapeHTML(data.fleetSize)}</div>
             <div class="label">Current depot assignment</div><div>${assignment?.depot ? facilityAssignmentsHTML("bus", assignment.depot, "depot") : '<span class="unknown-value">Depot assignment not yet verified</span>'}</div>
             <div class="label">Routes operated by this depot</div><div class="${assignment ? "" : "unknown-value"}">${escapeHTML(assignment?.routes || "Available after the depot assignment is verified")}</div>
-            <div class="label">Passenger charging</div><div class="${String(specific.charging || data.charging).toLowerCase().includes("not yet") ? "unknown-value" : ""}">${escapeHTML(specific.charging || data.charging)}</div>
+            <div class="label">Passenger charging</div><div class="${String(busPassengerCharging(number,data,specific)).toLowerCase().includes("not yet") ? "unknown-value" : ""}">${escapeHTML(busPassengerCharging(number,data,specific))}</div>
             <div class="label">Maximum speed</div><div class="unknown-value">${escapeHTML(data.maxSpeed)}</div>
             <div class="label">Other notes / features</div><div>${escapeHTML(`${specific.notes ? `${data.notes} ${specific.notes}` : data.notes}${statusException ? ` ${statusException.note}` : ""}`)}</div>
         </div>
@@ -10363,7 +10381,7 @@ async function identifyBus() {
                 </div>
                 <input id="busSightingLocation" type="text" maxlength="120" disabled autocomplete="off" placeholder="Choose the route above, then search a bus stop" oninput="handleBusLocationInput()" onfocus="handleBusLocationInput()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
                 <div id="busSavedLocationsWrap" class="hidden" style="margin-top:8px;"><div id="busSavedLocationPicker" class="hidden"><label for="busSavedLocationSelect">Saved custom locations</label><select id="busSavedLocationSelect" onchange="chooseSavedBusLocation(this.value)" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"></select></div><button type="button" onclick="saveCurrentBusLocation()" style="margin-top:8px;">Save this location</button><div id="busSavedLocationStatus" class="account-small-note" aria-live="polite"></div></div>
-                <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML()}</select></div>
+                <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><input type="search" placeholder="Search depots (optional)" aria-label="Search bus depots" oninput="filterFacilitySelect('busFacilitySelect',this.value)" style="width:100%;padding:10px;margin:6px 0;"><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML(pendingBusSighting?.busNumber)}</select></div>
                 <div id="busStopSearchNote" class="account-small-note" style="margin-top:6px;">Search official MTA bus stops for the selected route, or switch to Custom location for a spot between stops.</div>
                 <div id="busStopResults" class="bus-stop-results hidden" role="listbox" aria-label="Matching bus stops"></div>
                 <div id="busSubwayLocationWrap" class="hidden" style="margin-top:8px;">
@@ -10410,7 +10428,15 @@ function saveCurrentBusLocation(){
     try{localStorage.setItem(BUS_SAVED_LOCATIONS_KEY,JSON.stringify(rows));renderSavedBusLocations();const select=document.getElementById("busSavedLocationSelect");if(select)select.value=value;if(status)status.textContent="Location saved on this device.";}
     catch(_){if(status)status.textContent="Could not save this location in browser storage.";}
 }
-function busDepotOptionsHTML(){return '<option value="">Choose a bus depot</option>'+busDepotDirectory.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");}
+function busDepotOptionsHTML(fleetNumber=""){
+    const assignment=Number.isFinite(Number(fleetNumber))?getBusAssignment(Number(fleetNumber)):null;
+    const assignmentName=String(assignment?.depot||"");
+    const priorityNames=assignmentName==="JFK / Far Rockaway depot pool"
+        ? ["JFK Depot","Far Rockaway Depot"]
+        : [assignmentName];
+    const names=[...busDepotDirectory].sort((a,b)=>Number(priorityNames.includes(b))-Number(priorityNames.includes(a))||a.localeCompare(b));
+    return '<option value="">Choose a bus depot</option>'+names.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");
+}
 const SUBWAY_YARD_LOCATIONS = Object.freeze([
     ...Object.keys(SUBWAY_YARD_ASSIGNMENTS),
     "36th–38th Street Yard", "137th Street Yard", "148th Street Yard", "174th Street Yard",
@@ -10418,7 +10444,30 @@ const SUBWAY_YARD_LOCATIONS = Object.freeze([
     "Fresh Pond Yard", "Lenox Avenue Yard", "Linden Yard", "Mosholu Yard",
     "Rockaway Park Yard", "Unionport Yard", "Clifton Shops"
 ]);
-function subwayYardOptionsHTML(){const names=[...new Set(SUBWAY_YARD_LOCATIONS)].sort((a,b)=>a.localeCompare(b));return '<option value="">Choose a subway yard / facility</option>'+names.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");}
+function subwayYardOptionsHTML(line="",fleet=""){
+    const route=String(line||"").trim().toUpperCase();
+    const routeParts=route.split(/\\s+via\\s+/i).map(x=>x.trim()).filter(Boolean);
+    const fleetName=String(fleet||"").trim();
+    const score=name=>{
+        const entries=SUBWAY_YARD_ASSIGNMENTS[name]||[];
+        return entries.some(entry=>{
+            const lines=String(entry.lines||"").split(",").map(x=>x.trim().toUpperCase());
+            return routeParts.some(part=>lines.includes(part)) || (fleetName&&String(entry.fleet||"").includes(fleetName));
+        })?0:1;
+    };
+    const names=[...new Set(SUBWAY_YARD_LOCATIONS)].sort((a,b)=>score(a)-score(b)||a.localeCompare(b));
+    return '<option value="">Choose a subway yard / facility</option>'+names.map(x=>`<option value="${escapeHTML(x)}">${escapeHTML(x)}</option>`).join("");
+}
+function filterFacilitySelect(selectId,query){
+    const select=document.getElementById(selectId);
+    if(!select)return;
+    const term=String(query||"").trim().toLowerCase();
+    for(const option of select.options){
+        if(!option.value){option.hidden=false;continue;}
+        option.hidden=!!term&&!option.textContent.toLowerCase().includes(term);
+    }
+    if(select.selectedOptions[0]?.hidden) select.value="";
+}
 function setSubwayLocationMode(mode){
     subwaySightingLocationMode=mode==="yard"?"yard":"station";
     document.getElementById("subwayStationModeButton")?.classList.toggle("active",subwaySightingLocationMode==="station");
@@ -12222,7 +12271,7 @@ if (
                 <label style="margin-top:12px;">Location (optional)</label>
                 <div class="bus-location-mode" role="group" aria-label="Subway sighting location type"><button id="subwayStationModeButton" class="active" type="button" onclick="setSubwayLocationMode('station')">Station</button><button id="subwayYardModeButton" type="button" onclick="setSubwayLocationMode('yard')">Yard</button></div>
                 <input id="sightingStation" class="sighting-station" type="text" maxlength="100" autocomplete="off" placeholder="Example: Broadway Junction">
-                <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML()}</select></div>
+                <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><input type="search" placeholder="Search yards (optional)" aria-label="Search subway yards" oninput="filterFacilitySelect('sightingYardSelect',this.value)" style="width:100%;padding:10px;margin-bottom:7px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML(pendingSighting?.line,pendingSighting?.fleet)}</select></div>
 
                 <label for="sightingNotes" style="margin-top:12px;">Notes (optional)</label>
                 <textarea id="sightingNotes" class="sighting-notes" maxlength="1000" placeholder="Add notes about this sighting."></textarea>
@@ -12543,7 +12592,7 @@ if (
             <label style="margin-top:12px;">Location (optional)</label>
             <div class="bus-location-mode" role="group" aria-label="Subway sighting location type"><button id="subwayStationModeButton" class="active" type="button" onclick="setSubwayLocationMode('station')">Station</button><button id="subwayYardModeButton" type="button" onclick="setSubwayLocationMode('yard')">Yard</button></div>
             <input id="sightingStation" class="sighting-station" type="text" maxlength="100" autocomplete="off" placeholder="Example: Broadway Junction">
-            <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML()}</select></div>
+            <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><input type="search" placeholder="Search yards (optional)" aria-label="Search subway yards" oninput="filterFacilitySelect('sightingYardSelect',this.value)" style="width:100%;padding:10px;margin-bottom:7px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML(pendingSighting?.line,pendingSighting?.fleet)}</select></div>
 
             ${pastSightingFieldsHTML("train", "subwayPastSighting")}
 
@@ -14259,13 +14308,22 @@ async function saveSightingEdit(id) {
         if(status) status.textContent="Enter a valid bus route/service variant or NIS.";
         return;
     }
+    const originalDateTime=toLocalDateTimeValue(sighting.saved_at);
+    const dateWasEdited=rawDate!==originalDateTime;
     if(!rawDate){ if(status) status.textContent="Choose the date and time spotted."; return; }
-    const date=new Date(rawDate);
-    if(Number.isNaN(date.getTime())){ if(status) status.textContent="That date/time is not valid."; return; }
-    if(date.getTime()>Date.now()+60000){ if(status) status.textContent="A sighting can't be dated in the future."; return; }
+    let editedTimestamp=null;
+    if(dateWasEdited){
+        const date=new Date(rawDate);
+        if(Number.isNaN(date.getTime())){ if(status) status.textContent="That date/time is not valid."; return; }
+        if(date.getTime()>Date.now()+60000){ if(status) status.textContent="A sighting can't be dated in the future."; return; }
+        editedTimestamp=date.toISOString();
+    }
 
     if (status) status.textContent = "Saving changes...";
-    const updatePayload={line:newLine,station:newStation||null,notes:newNotes||null,saved_at:date.toISOString()};
+    const updatePayload={line:newLine,station:newStation||null,notes:newNotes||null};
+    // datetime-local displays minutes only. If the user did not change that
+    // control, leave saved_at untouched so its original seconds are preserved.
+    if(dateWasEdited) updatePayload.saved_at=editedTimestamp;
     const { error } = await supabaseClient.from(sightingsTableForSystem(sightingEditSystem())).update(updatePayload).eq("id", Number(id));
     if (error) {
         console.error("Could not update sighting:", error);
