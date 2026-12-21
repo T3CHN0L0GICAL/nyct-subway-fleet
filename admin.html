@@ -409,6 +409,13 @@
     .activity-detail, .activity-time { color:#999; font-size:13px; }
     .activity-time { text-align:right; white-space:nowrap; }
     .activity-message { color:#888; padding:8px 0; }
+    .activity-audit { display:grid; gap:10px; }
+    .activity-audit .activity-item { align-items:start; }
+    .activity-audit .activity-time { font-variant-numeric:tabular-nums; }
+    .activity-audit-details { margin-top:8px; }
+    .activity-audit-details summary { color:#bdbdbd; cursor:pointer; font-size:12px; user-select:none; }
+    .activity-audit-details pre { margin:8px 0 0; padding:10px 12px; border:1px solid #303030; border-radius:8px; background:#090909; color:#ccc; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; }
+    .pagination-collapse { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
 
     /* Phase 5 — Session Diagnostics (only shown with ?sessiondebug=1) */
     .session-diagnostics-grid {
@@ -712,6 +719,7 @@
       <div id="sightingsPagination" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="filter-button" id="moreSightingsButton">More</button>
         <button type="button" class="filter-button" id="allSightingsButton">All</button>
+        <button type="button" class="filter-button hidden" id="lessSightingsButton">Show Less</button>
       </div>
     </div>
 
@@ -737,6 +745,7 @@
       <div id="movementHistoryPagination" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
         <button type="button" class="filter-button" id="moreMovementHistoryButton">More</button>
         <button type="button" class="filter-button" id="allMovementHistoryButton">All</button>
+        <button type="button" class="filter-button hidden" id="lessMovementHistoryButton">Show Less</button>
       </div>
     </div>
 
@@ -2619,6 +2628,8 @@
       const allButton = document.getElementById("allMovementHistoryButton");
       if (moreButton) moreButton.classList.toggle("hidden", visibleRows.length >= rows.length);
       if (allButton) allButton.classList.toggle("hidden", visibleRows.length >= rows.length || rows.length <= 6);
+      const lessButton = document.getElementById("lessMovementHistoryButton");
+      if (lessButton) lessButton.classList.toggle("hidden", movementHistoryVisibleLimit <= 6 || rows.length <= 6);
       if (!rows.length) { table.innerHTML = '<tr><td colspan="6" class="empty">No movement history for this system yet.</td></tr>'; return; }
       visibleRows.forEach(item => {
         const tr = document.createElement("tr");
@@ -2660,6 +2671,8 @@
     document.getElementById("allMovementHistoryButton")?.addEventListener("click", () => { movementHistoryVisibleLimit = Number.POSITIVE_INFINITY; loadMovementHistory(false); });
     document.getElementById("moreSightingsButton")?.addEventListener("click", () => { recentSightingsVisibleLimit = recentSightingsVisibleLimit === 6 ? 10 : recentSightingsVisibleLimit + 10; loadDashboard(currentAdminProfile); });
     document.getElementById("allSightingsButton")?.addEventListener("click", () => { recentSightingsVisibleLimit = Number.POSITIVE_INFINITY; loadDashboard(currentAdminProfile); });
+    document.getElementById("lessMovementHistoryButton")?.addEventListener("click", () => { movementHistoryVisibleLimit = 6; loadMovementHistory(false); });
+    document.getElementById("lessSightingsButton")?.addEventListener("click", () => { recentSightingsVisibleLimit = 6; loadDashboard(currentAdminProfile); });
 
     function loadDashboard(profile) {
       const systemSightings = sightings.filter(s => sightingSystem(s) === currentAdminSystem);
@@ -2722,6 +2735,8 @@
       const allSightings = document.getElementById("allSightingsButton");
       if (moreSightings) moreSightings.classList.toggle("hidden", visibleSightings.length >= filteredSightings.length);
       if (allSightings) allSightings.classList.toggle("hidden", visibleSightings.length >= filteredSightings.length || filteredSightings.length <= 6);
+      const lessSightings = document.getElementById("lessSightingsButton");
+      if (lessSightings) lessSightings.classList.toggle("hidden", recentSightingsVisibleLimit <= 6 || filteredSightings.length <= 6);
 
       if (!filteredSightings.length) {
         const row = document.createElement("tr");
@@ -3334,6 +3349,32 @@
       return data;
     }
 
+    function managedAuditActionLabel(action) {
+      const labels = {
+        streak_freeze_created:"Streak freeze applied",
+        streak_freeze_extended:"Streak freeze extended",
+        streak_freeze_ended:"Streak freeze ended early",
+        streak_restored:"Streak restored",
+        account_deleted:"Account deleted"
+      };
+      const key = String(action || "").toLowerCase();
+      return labels[key] || key.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase()) || "Admin action";
+    }
+
+    function managedAuditDetailsText(details) {
+      if (!details || typeof details !== "object") return details == null ? "" : String(details);
+      const labels = {
+        target_username:"Account", username:"Username", system:"System", days:"Days",
+        days_to_add:"Days added", start_date:"Start date", end_date:"End date",
+        through_date:"Valid through", restored_streak_days:"Restored days", reason:"Reason"
+      };
+      return Object.entries(details).map(([key, value]) => {
+        const label = labels[key] || key.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
+        const display = value == null ? "—" : (typeof value === "object" ? JSON.stringify(value) : String(value));
+        return `${label}: ${display}`;
+      }).join("\n");
+    }
+
     async function loadManagedAccountControls(userId) {
       const freezeStatus = document.getElementById("accountFreezeStatus");
       const restoreStatus = document.getElementById("accountRestoreStatus");
@@ -3370,14 +3411,27 @@
         if (audit) {
           const rows = Array.isArray(data) ? data : [];
           audit.replaceChildren();
+          audit.classList.toggle("activity-audit", rows.length > 0);
+          audit.classList.toggle("empty", rows.length === 0);
           if (!rows.length) { audit.textContent = "No admin actions recorded for this account."; }
           else rows.forEach(entry => {
             const item = document.createElement("div"); item.className = "activity-item";
-            const icon = document.createElement("div"); icon.className = "activity-icon"; icon.textContent = "•";
+            const icon = document.createElement("div"); icon.className = "activity-icon";
+            const action = String(entry.action || "").toLowerCase();
+            icon.textContent = action.includes("freeze") ? "❄️" : action.includes("restor") ? "↻" : "🛡️";
             const body = document.createElement("div");
-            const title = document.createElement("div"); title.className = "activity-title"; title.textContent = String(entry.action || "Admin action").replaceAll("_"," ");
-            const detail = document.createElement("div"); detail.className = "activity-detail"; detail.textContent = `${entry.actor_username || "Admin"}${entry.system ? ` · ${MANAGED_SYSTEM_LABELS[entry.system] || entry.system}` : ""}${entry.details ? ` · ${JSON.stringify(entry.details)}` : ""}`;
+            const title = document.createElement("div"); title.className = "activity-title"; title.textContent = managedAuditActionLabel(entry.action);
+            const detail = document.createElement("div"); detail.className = "activity-detail";
+            const systemLabel = entry.system ? (MANAGED_SYSTEM_LABELS[entry.system] || entry.system) : "";
+            const targetLabel = entry.target_username || entry.username || "Selected account";
+            detail.textContent = `${targetLabel} · By ${entry.actor_username || "Admin"}${systemLabel ? ` · ${systemLabel}` : ""}`;
             body.append(title,detail);
+            if (entry.details && typeof entry.details === "object" && Object.keys(entry.details).length) {
+              const disclosure = document.createElement("details"); disclosure.className = "activity-audit-details";
+              const summary = document.createElement("summary"); summary.textContent = "View action details";
+              const pre = document.createElement("pre"); pre.textContent = managedAuditDetailsText(entry.details);
+              disclosure.append(summary,pre); body.appendChild(disclosure);
+            }
             const time = document.createElement("div"); time.className = "activity-time"; time.textContent = entry.created_at ? new Date(entry.created_at).toLocaleString() : "";
             item.append(icon,body,time); audit.appendChild(item);
           });
