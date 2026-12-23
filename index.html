@@ -8202,40 +8202,56 @@ async function syncOfflineSightings() {
         writeOfflineSightingQueue([...remaining, ...notVisited.filter(x=>!handled.has(x.queue_id))]);
     } finally { offlineSyncRunning=false; }
 }
-function getAllBundledBusStops() {
-    const sourceData = [
-        [BROOKLYN_BUS_STOP_INDEX, BROOKLYN_BUS_ROUTE_STOPS],
-        [QUEENS_BUS_STOP_INDEX, QUEENS_BUS_ROUTE_STOPS],
-        [MANHATTAN_BUS_STOP_INDEX, MANHATTAN_BUS_ROUTE_STOPS],
-        [BRONX_BUS_STOP_INDEX, BRONX_BUS_ROUTE_STOPS],
-        [STATEN_ISLAND_BUS_STOP_INDEX, STATEN_ISLAND_BUS_ROUTE_STOPS],
-        [BUSCO_BUS_STOP_INDEX, BUSCO_BUS_ROUTE_STOPS],
-        [X_BUS_STOP_INDEX, X_BUS_ROUTE_STOPS]
-    ];
-    const allStopMaps = sourceData.map(([stopMap])=>stopMap);
-    const merged = new Map();
-    for (const [stopMap, routeMap] of sourceData) {
-        for (const [routeName, routeStopIds] of Object.entries(routeMap || {})) {
-            for (const rawId of routeStopIds || []) {
-                const stopId=String(rawId);
-                const entry=stopMap?.[stopId] || allStopMaps.map(map=>map?.[stopId]).find(Array.isArray);
-                if(!Array.isArray(entry)) continue;
-                const [name, routes]=entry;
-                let item=merged.get(stopId);
-                if(!item){item={id:`nis:${stopId}`,stopId,name:String(name||""),routes:new Set()};merged.set(stopId,item);}
-                for(const route of routes||[]) item.routes.add(route);
-                item.routes.add(routeName);
-            }
-        }
-        for(const [rawId,entry] of Object.entries(stopMap||{})){
-            if(!Array.isArray(entry)) continue;
-            const stopId=String(rawId),[name,routes]=entry;
-            let item=merged.get(stopId);
-            if(!item){item={id:`nis:${stopId}`,stopId,name:String(name||""),routes:new Set()};merged.set(stopId,item);}
-            for(const route of routes||[]) item.routes.add(route);
+// Route-specific GTFS discoveries are also first-class stops. They remain
+// searchable independently of the route that originally exposed them.
+const discoveredBusStopCatalog = new Map();
+function registerDiscoveredBusStops(stops) {
+    for (const stop of (Array.isArray(stops) ? stops : [])) {
+        if (!stop?.stopId || !stop?.name) continue;
+        const key = String(stop.id || stop.stopId);
+        const existing = discoveredBusStopCatalog.get(key);
+        if (existing) {
+            for (const route of (stop.routes || [])) existing.routes.add(route);
+        } else {
+            discoveredBusStopCatalog.set(key, {id:key, stopId:String(stop.stopId), name:String(stop.name), source:key.split(":")[0], routes:new Set(stop.routes || [])});
         }
     }
-    return [...merged.values()].map(stop=>({...stop,routes:[...stop.routes].sort(compareBusStopRoutes)})).sort((a,b)=>a.name.localeCompare(b.name)||a.stopId.localeCompare(b.stopId));
+}
+async function ensureIndependentRecentBusStopsLoaded() {
+    // These routes contribute verified live-GTFS stops that are not all present
+    // in the bundled route-stop catalog. Load them into the independent catalog.
+    const routes=["M100","Q14","Q24","Q29","Q39","Q54","Q55","Q56","Q59","Q67"];
+    await Promise.all(routes.map(route=>getLiveBusStopsForRoute(route).catch(error=>{
+        console.debug("Independent bus-stop catalog refresh skipped:",route,error);
+        return [];
+    })));
+}
+function getAllBundledBusStops(sourceFilter="") {
+    const stopMaps = [
+        [BROOKLYN_BUS_STOP_INDEX,"brooklyn"], [QUEENS_BUS_STOP_INDEX,"queens"],
+        [MANHATTAN_BUS_STOP_INDEX,"manhattan"], [BRONX_BUS_STOP_INDEX,"bronx"],
+        [STATEN_ISLAND_BUS_STOP_INDEX,"staten-island"], [BUSCO_BUS_STOP_INDEX,"busco"],
+        [X_BUS_STOP_INDEX,"x-express"]
+    ];
+    const merged = new Map();
+    for (const [map,source] of stopMaps) {
+        if (sourceFilter && source !== sourceFilter) continue;
+        for (const [stopId, entry] of Object.entries(map || {})) {
+            if (!Array.isArray(entry)) continue;
+            const [name, routes] = entry;
+            const key = `${source}:${stopId}`;
+            const existing = merged.get(key);
+            if (existing) for (const route of (routes || [])) existing.routes.add(route);
+            else merged.set(key, {id:key, stopId:String(stopId), name:String(name || ""), source, routes:new Set(routes || [])});
+        }
+    }
+    for (const stop of discoveredBusStopCatalog.values()) {
+        if (sourceFilter && stop.source !== sourceFilter) continue;
+        const existing=merged.get(stop.id);
+        if (existing) for (const route of stop.routes) existing.routes.add(route);
+        else merged.set(stop.id,{...stop,routes:new Set(stop.routes)});
+    }
+    return [...merged.values()].map(stop => ({...stop, routes:[...stop.routes].sort(compareBusStopRoutes)})).sort((a,b) => a.name.localeCompare(b.name) || a.stopId.localeCompare(b.stopId));
 }
 
 window.addEventListener("online", ()=>setTimeout(syncOfflineSightings, 500));
@@ -10633,54 +10649,32 @@ const BUSCO_BUS_ROUTE_STOPS = Object.freeze({"B100":["300226","300227","300242",
 
 const X_BUS_STOP_INDEX = Object.freeze({"300044":["86 ST/14 AV",["X28","X38"]],"300064":["BAY RIDGE AV/3 AV",["X27","X37"]],"300066":["BAY RIDGE AV/COLONIAL RD",["X27","X37"]],"300071":["BAY RIDGE AV/SHORE RD",["X27","X37"]],"300073":["BAY RIDGE AV/COLONIAL RD",["X27","X37"]],"300095":["86 ST/14 AV",["X28","X38"]],"300418":["CROPSEY AV/BAY 49 ST",["X28","X38"]],"300420":["CROPSEY AV/BAY 44 ST",["X28","X38"]],"300422":["CROPSEY AV/25 AV",["X28","X38"]],"300424":["CROPSEY AV/23 AV",["X28","X38"]],"300495":["CROPSEY AV/BAY PKWY",["X28","X38"]],"300496":["CROPSEY AV/23 AV",["X28","X38"]],"300499":["CROPSEY AV/25 AV",["X28","X38"]],"300501":["CROPSEY AV/BAY 44 ST",["X28","X38"]],"300503":["CROPSEY AV/BAY 49 ST",["X28","X38"]],"300790":["CROPSEY AV/15 AV",["X28","X38"]],"300791":["CROPSEY AV/16 AV",["X28","X38"]],"300914":["CROPSEY AV/16 AV",["X28","X38"]],"300915":["CROPSEY AV/15 AV",["X28","X38"]],"300924":["3 AV/65 ST",["X27","X37"]],"301604":["SHORE RD/99 ST",["X27","X37"]],"301605":["SHORE RD/97 ST",["X27","X37"]],"301606":["SHORE RD/RIDGE BLVD",["X27","X37"]],"301607":["SHORE RD/OLIVER ST",["X27","X37"]],"301608":["SHORE RD/91 ST",["X27","X37"]],"301714":["SHORE RD/88 ST",["X27","X37"]],"301716":["SHORE RD/91 ST",["X27","X37"]],"301717":["SHORE RD/OLIVER ST",["X27","X37"]],"301718":["SHORE RD/RIDGE BLVD",["X27","X37"]],"301719":["SHORE RD/97 ST",["X27","X37"]],"301720":["SHORE RD/99 ST",["X27","X37"]],"301721":["3 AV/SHORE RD",["X27","X37"]],"301722":["3 AV/MARINE AV",["X27","X37"]],"301723":["MARINE AV/4 AV",["X27","X37"]],"302794":["SURF AV/W 29 ST",["X28","X38"]],"302798":["SURF AV/W 21 ST",["X38"]],"302864":["SURF AV/W 29 ST",["X38"]],"302866":["SURF AV/W 32 ST",["X28"]],"302869":["SURF AV/W 37 ST",["X28","X38"]],"305500":["14 AV/BENSON AV",["X28","X38"]],"305503":["86 ST/12 AV",["X28","X38"]],"305505":["86 ST/7 AV",["X28","X38"]],"305512":["86 ST/DAHLGREN PL",["X28","X38"]],"305513":["86 ST/7 AV",["X28","X38"]],"305515":["86 ST/12 AV",["X28","X38"]],"306656":["SURF AV/W 25 ST",["X28","X38"]],"306822":["14 AV/BENSON AV",["X28","X38"]],"306922":["SURF AV/W 32 ST",["X28","X38"]],"307078":["3 AV/SENATOR ST",["X27","X37"]],"307205":["SURF AV/W 25 ST",["X28","X38"]],"307780":["SHORE RD/83 ST",["X27","X37"]],"307923":["SURF AV/W 21 ST",["X28","X38"]],"307956":["CROPSEY AV/18 AV",["X28","X38"]],"307957":["CROPSEY AV/BAY 25 ST",["X28","X38"]],"307958":["SHORE RD/88 ST",["X27","X37"]],"307959":["SHORE RD/79 ST",["X27","X37"]],"307960":["SHORE RD/BAY RIDGE PKWY",["X27","X37"]],"307961":["SHORE RD/72 ST",["X27","X37"]],"308087":["WAKEMAN PL/3 AV",["X27","X37"]],"308088":["SHORE RD/BAY RIDGE AV",["X27","X37"]],"308089":["SHORE RD/72 ST",["X27","X37"]],"308090":["SHORE RD/BAY RIDGE PKWY",["X27","X37"]],"308091":["SHORE RD/79 ST",["X27","X37"]],"308092":["SHORE RD/83 ST",["X27","X37"]],"308096":["CROPSEY AV/BAY 25 ST",["X28","X38"]],"308097":["CROPSEY AV/18 AV",["X28","X38"]],"308107":["WAKEMAN PL/RIDGE BLVD",["X27","X37"]],"308278":["W 17 ST/MERMAID AV",["X28","X38"]],"308411":["CROPSEY AV/CANAL AV",["X28","X38"]],"308417":["NEPTUNE AV/W 37 ST",["X28","X38"]],"308592":["WEST 20 ST/MERMAID AV",["X38"]],"308595":["CROPSEY AV/BAY 31 ST",["X28","X38"]],"308618":["SURF AV/W 30 ST",["X28"]],"308640":["SHORE RD/4 AV",["X27","X37"]],"400070":["TRINITY PL/RECTOR ST",["X27","X28"]],"400071":["CHURCH ST/LIBERTY ST",["X27","X28"]],"400134":["5 AV/W 44 ST",["X27","X28","X37","X38"]],"400191":["MADISON AV/E 37 ST",["X27","X28","X38"]],"400723":["6 AV/WAVERLY PL",["X27","X28"]],"400910":["CHURCH ST/CHAMBERS ST",["X27","X28"]],"400917":["6 AV/SPRING ST",["X27","X28"]],"402128":["W 23 ST/6 AV",["X27","X28"]],"402132":["E 23 ST/PARK AV SOUTH",["X37","X38"]],"402134":["E 23 ST/3 AV",["X37","X38"]],"402143":["E 23 ST/1 AV",["X37","X38"]],"402145":["E 23 ST/3 AV",["X37","X38"]],"402227":["E 57 ST/MADISON AV",["X27","X28","X37","X38"]],"403847":["6 AV/WEST BROADWAY",["X27","X28"]],"404179":["5 AV/W 52 ST",["X27","X28","X37","X38"]],"404181":["5 AV/W 41 ST",["X27","X28","X37","X38"]],"404183":["5 AV/W 30 ST",["X27","X28","X37","X38"]],"404184":["BROADWAY/WAVERLY PL",["X27","X28"]],"404185":["BROADWAY/THOMAS ST",["X27","X28"]],"404186":["BROADWAY/MURRAY ST",["X27","X28"]],"404188":["BROADWAY/CEDAR ST",["X27","X28"]],"404197":["BROADWAY/E 13 ST",["X28"]],"404225":["BROADWAY/BARCLAY ST",["X27","X28"]],"404231":["BROADWAY/EXCHANGE ALLEY",["X27","X28"]],"404295":["MADISON AV/E 25 ST",["X27","X37","X38"]],"404299":["MADISON AV/E 48 ST",["X27","X28","X37","X38"]],"404833":["E 23 ST/PARK AV SOUTH",["X37","X38"]],"404877":["MADISON AV/E 29 ST",["X27","X28","X37","X38"]],"404878":["MADISON AV/E 34 ST",["X27","X28","X37","X38"]],"404879":["MADISON AV/E 42 ST",["X27","X28","X37","X38"]],"404890":["CHURCH ST/PARK PL",["X27","X28"]],"404897":["6 AV/ W 14 ST",["X27"]],"404900":["MADISON AV/E 25 ST",["X28"]],"404903":["MADISON AV/E 37 ST",["X37"]],"404907":["E 57 ST/MADISON AV",["X27","X28","X37","X38"]],"404914":["BROADWAY/E 13 ST",["X27"]],"404942":["E 23 ST/BROADWAY",["X27","X28","X37","X38"]],"405049":["5 AV/W 35 ST",["X27","X28","X37","X38"]],"405218":["BROADWAY/WALKER ST",["X27","X28"]],"405277":["BROADWAY/BROOME ST",["X27","X28"]],"405507":["E 23 ST/1 AV",["X37","X38"]],"405557":["6 AV/ W 13 ST",["X28"]],"450075":["CHURCH ST/DUANE ST",["X27","X28"]],"450106":["MADISON AV/E 54 ST",["X27","X28","X37","X38"]],"450367":["BATTERY PL/WASHINGTON ST",["X27","X28"]],"450372":["hugh carey tunnel-non-public",["X37"]],"801199":["gowanus exp/20 st.nonpublic",["X27","X37"]],"801200":["belt py/63 st-non-public",["X27","X37"]],"801204":["Belt py/51 st",["X37"]],"801205":["gowanus expwy/woodhull st",["X37"]],"803042":["BBT/west st",["X27","X28"]],"803220":["fdr dr n/e 20 st",["X37","X38"]],"803221":["hugh carey tunnel/west st.non-public",["X37","X38"]],"803234":["BATTERY PL/GREENWICH ST",["X27","X28"]],"805039":["Gowanus Exp./22 St (N.B.)",["X27","X28","X37","X38"]],"901024":["SHORE RD/4 AV",["X27","X37"]],"901088":["SURF AV/W 37 ST",["X28","X38"]],"901111":["fdr/catherine slip",["X37","X38"]],"901177":["Gowanus Exp./Lorraine St (S.B.)",["X37"]],"901190":["Gowanus Ep En Rp/86 St",["X28","X38"]],"901193":["Battery Pk Vi Park/Battery Pk Vi Park",["X37","X38"]],"901194":["fdr dr s/fdr dr s",["X37","X38"]],"901195":["Battery Pk Vi Park/Battery Pk Vi Park",["X37","X38"]],"901196":["fdr dr n/cherry st",["X37","X38"]],"901197":["Gwnus Cntrline Ep-S/Gwnus Cntrline Ep-S",["X28","X38"]],"901803":["W 22 St/SURF AV",["X28"]]});
 
-const BUS_NIS_BOROUGH_STOP_MAPS = Object.freeze({
-    B0: { borough:"Brooklyn", stops:BROOKLYN_BUS_STOP_INDEX },
-    Q0: { borough:"Queens", stops:QUEENS_BUS_STOP_INDEX },
-    Bx0: { borough:"Bronx", stops:BRONX_BUS_STOP_INDEX },
-    S0: { borough:"Staten Island", stops:STATEN_ISLAND_BUS_STOP_INDEX },
-    M0: { borough:"Manhattan", stops:MANHATTAN_BUS_STOP_INDEX }
-});
+function getBusNISSelection() {
+    const prefix=document.getElementById("busRoutePrefix")?.value || "";
+    const number=String(document.getElementById("busRouteNumber")?.value || "").trim();
+    if(prefix === "NIS") return {ok:true,base:"NIS",service:"NIS",route:"NIS",nisSource:""};
+    if(number === "0") {
+        const sourceByPrefix={B:"brooklyn",Q:"queens",Bx:"bronx",M:"manhattan",S:"staten-island"};
+        const source=sourceByPrefix[prefix];
+        if(source) return {ok:true,base:`${prefix}0`,service:"NIS",route:`${prefix}0`,nisSource:source};
+    }
+    return null;
+}
+function getBusNISSourceForSavedRoute(route) {
+    const value=String(route || "").trim().toUpperCase();
+    return ({B0:"brooklyn",Q0:"queens",BX0:"bronx",M0:"manhattan",S0:"staten-island"})[value] || "";
+}
 function isBusNISPrefix(prefix) {
-    return String(prefix || "").toUpperCase()==="NIS" || Object.keys(BUS_NIS_BOROUGH_STOP_MAPS).some(key=>key.toUpperCase()===String(prefix || "").toUpperCase());
+    const value=String(prefix || "").trim().toUpperCase();
+    return value==="NIS" || !!getBusNISSourceForSavedRoute(value);
 }
 function busNISBoroughForPrefix(prefix) {
-    const key=Object.keys(BUS_NIS_BOROUGH_STOP_MAPS).find(item=>item.toUpperCase()===String(prefix || "").toUpperCase());
-    return key ? BUS_NIS_BOROUGH_STOP_MAPS[key].borough : "";
+    return ({B0:"Brooklyn",Q0:"Queens",BX0:"Bronx",M0:"Manhattan",S0:"Staten Island"})[String(prefix || "").trim().toUpperCase()] || "";
 }
-function getBundledBusStopsForNIS(prefix) {
-    if(!prefix || String(prefix).toUpperCase()==="NIS") return getAllBundledBusStops();
-    const key=Object.keys(BUS_NIS_BOROUGH_STOP_MAPS).find(item=>item.toUpperCase()===String(prefix).toUpperCase());
-    if(!key) return [];
-    const boroughSources = {
-        B0: [BROOKLYN_BUS_STOP_INDEX, BROOKLYN_BUS_ROUTE_STOPS],
-        Q0: [QUEENS_BUS_STOP_INDEX, QUEENS_BUS_ROUTE_STOPS],
-        Bx0: [BRONX_BUS_STOP_INDEX, BRONX_BUS_ROUTE_STOPS],
-        S0: [STATEN_ISLAND_BUS_STOP_INDEX, STATEN_ISLAND_BUS_ROUTE_STOPS],
-        M0: [MANHATTAN_BUS_STOP_INDEX, MANHATTAN_BUS_ROUTE_STOPS]
-    };
-    const [stopMap,routeMap]=boroughSources[key];
-    const allStopMaps=[BROOKLYN_BUS_STOP_INDEX,QUEENS_BUS_STOP_INDEX,MANHATTAN_BUS_STOP_INDEX,BRONX_BUS_STOP_INDEX,STATEN_ISLAND_BUS_STOP_INDEX,BUSCO_BUS_STOP_INDEX,X_BUS_STOP_INDEX];
-    const merged=new Map();
-    for(const [routeName,routeStopIds] of Object.entries(routeMap||{})){
-        for(const rawId of routeStopIds||[]){
-            const stopId=String(rawId),entry=stopMap?.[stopId]||allStopMaps.map(map=>map?.[stopId]).find(Array.isArray);
-            if(!Array.isArray(entry)) continue;
-            const [name,routes]=entry;
-            let item=merged.get(stopId);
-            if(!item){item={id:`nis:${stopId}`,stopId,name:String(name||""),routes:new Set()};merged.set(stopId,item);}
-            for(const route of routes||[]) item.routes.add(route);
-            item.routes.add(routeName);
-        }
-    }
-    for(const [rawId,entry] of Object.entries(stopMap||{})){
-        if(!Array.isArray(entry)) continue;
-        const stopId=String(rawId),[name,routes]=entry;
-        let item=merged.get(stopId);
-        if(!item){item={id:`nis:${stopId}`,stopId,name:String(name||""),routes:new Set()};merged.set(stopId,item);}
-        for(const route of routes||[]) item.routes.add(route);
-    }
-    return [...merged.values()].map(stop=>({...stop,routes:[...stop.routes].sort(compareBusStopRoutes)})).sort((a,b)=>a.name.localeCompare(b.name)||a.stopId.localeCompare(b.stopId));
+function getBundledBusStopsForNIS(source="") {
+    return getAllBundledBusStops(source);
 }
+
 function isBusShuttleRoute(route) {
     const value=String(route || "").trim().toUpperCase();
     if(!value) return false;
@@ -10690,8 +10684,10 @@ function isBusShuttleRoute(route) {
     return !!key && BUS_ROUTE_CATALOG[key].includes("SHUTTLE");
 }
 function getBundledBusStopsForSavedRoute(route) {
-    if(isBusNISPrefix(route)) return getBundledBusStopsForNIS(route);
-    if(isBusShuttleRoute(route)) return getAllBundledBusStops();
+    const value=String(route || "").trim().toUpperCase();
+    if(value==="NIS") return getBundledBusStopsForNIS("");
+    if(isBusNISPrefix(value)) return getBundledBusStopsForNIS(getBusNISSourceForSavedRoute(value));
+    if(isBusShuttleRoute(value)) return getAllBundledBusStops();
     return getBundledBusStopsForRoute(route);
 }
 const X_BUS_ROUTE_STOPS = Object.freeze({"X27":["300064","300066","300071","300073","300924","301604","301605","301606","301607","301608","301714","301716","301717","301718","301719","301720","301721","301722","301723","307078","307780","307958","307959","307960","307961","308087","308088","308089","308090","308091","308092","308107","308640","400070","400071","400134","400191","400723","400910","400917","402128","402227","403847","404179","404181","404183","404184","404185","404186","404188","404225","404231","404295","404299","404877","404878","404879","404890","404897","404907","404914","404942","405049","405218","405277","450075","450106","450367","801199","801200","803042","803234","805039","901024"],"X28":["300044","300095","300418","300420","300422","300424","300495","300496","300499","300501","300503","300790","300791","300914","300915","302794","302866","302869","305500","305503","305505","305512","305513","305515","306656","306822","306922","307205","307923","307956","307957","308096","308097","308278","308411","308417","308595","308618","400070","400071","400134","400191","400723","400910","400917","402128","402227","403847","404179","404181","404183","404184","404185","404186","404188","404197","404225","404231","404299","404877","404878","404879","404890","404900","404907","404942","405049","405218","405277","405557","450075","450106","450367","803042","803234","805039","901088","901190","901197","901803"],"X37":["300064","300066","300071","300073","300924","301604","301605","301606","301607","301608","301714","301716","301717","301718","301719","301720","301721","301722","301723","307078","307780","307958","307959","307960","307961","308087","308088","308089","308090","308091","308092","308107","308640","400134","402132","402134","402143","402145","402227","404179","404181","404183","404295","404299","404833","404877","404878","404879","404903","404907","404942","405049","405507","450106","450372","801199","801200","801204","801205","803220","803221","805039","901024","901111","901177","901193","901194","901195","901196"],"X38":["300044","300095","300418","300420","300422","300424","300495","300496","300499","300501","300503","300790","300791","300914","300915","302794","302798","302864","302869","305500","305503","305505","305512","305513","305515","306656","306822","306922","307205","307923","307956","307957","308096","308097","308278","308411","308417","308592","308595","400134","400191","402132","402134","402143","402145","402227","404179","404181","404183","404295","404299","404833","404877","404878","404879","404907","404942","405049","405507","450106","803220","803221","805039","901088","901111","901190","901193","901194","901195","901196","901197"]});
@@ -11051,8 +11047,10 @@ async function getLiveBusStopsForRoute(route) {
     busLiveRouteStopCache.set(wanted, promise);
     try {
         const stops = await promise;
-        if(stops.length) busLiveRouteStopCache.set(wanted, stops);
-        else busLiveRouteStopCache.delete(wanted);
+        if(stops.length) {
+            busLiveRouteStopCache.set(wanted, stops);
+            registerDiscoveredBusStops(stops);
+        } else busLiveRouteStopCache.delete(wanted);
         return stops;
     } catch (error) {
         busLiveRouteStopCache.delete(wanted);
@@ -11349,8 +11347,8 @@ async function handleBusLocationInput() {
 
     const route=currentBusRouteForStopSearch();
     const routeSelection=buildBusRouteSelection();
-    const nisPrefix=routeSelection.ok && routeSelection.service==="NIS" ? routeSelection.route : "";
-    const isNIS=!!nisPrefix && isBusNISPrefix(nisPrefix);
+    const nisSource=routeSelection.ok && routeSelection.service==="NIS" ? (routeSelection.nisSource || "") : null;
+    const isNIS=nisSource!==null;
     const isShuttle=routeSelection.ok && routeSelection.service === "SHUTTLE";
     if (!route && !isNIS && !isShuttle) {
         results.classList.add("hidden");
@@ -11368,7 +11366,9 @@ async function handleBusLocationInput() {
         return;
     }
 
-    let stops=isNIS ? getBundledBusStopsForNIS(nisPrefix) : isShuttle ? getAllBundledBusStops() : getBundledBusStopsForRoute(route);
+    if(isNIS || isShuttle) await ensureIndependentRecentBusStopsLoaded();
+    if(input.value.trim()!==rawQuery) return;
+    let stops=isNIS ? getBundledBusStopsForNIS(nisSource) : isShuttle ? getAllBundledBusStops() : getBundledBusStopsForRoute(route);
     if (!stops.length && route && !isNIS && !isShuttle) {
         if (note) note.textContent="Loading current MTA stop data for this route…";
         try { stops=await getLiveBusStopsForRoute(route); }
@@ -11429,7 +11429,7 @@ async function handleBusLocationInput() {
             input.value=stop.name;
             results.classList.add("hidden");
             results.innerHTML="";
-            if(note) note.textContent=`Selected ${isShuttle ? "system-wide official stop (shuttle)" : isNIS ? `official stop (${nisPrefix} NIS bus)` : "official stop"}: ${stop.name}`;
+            if(note) note.textContent=`Selected ${isShuttle ? "system-wide official stop (shuttle)" : isNIS ? (nisSource ? `official stop (${busNISBoroughForPrefix(routeSelection.base)} NIS bus)` : "official stop (NIS bus)") : "official stop"}: ${stop.name}`;
         };
         b.addEventListener("keydown",event=>{
             if(event.target!==b) return;
@@ -11602,10 +11602,10 @@ function refreshBusServiceOptions() {
 
 function buildBusRouteSelection() {
     const prefix=document.getElementById("busRoutePrefix")?.value || "";
-    if(prefix === "NIS") return {ok:true,base:"NIS",service:"NIS",route:"NIS",nisBorough:null};
+    const nisSelection=getBusNISSelection();
+    if(nisSelection) return nisSelection;
     const base=rawBusBaseRoute();
     if (!base) return {ok:false,message:"Choose a route prefix and enter a valid route or shuttle identifier."};
-    if(isBusNISPrefix(base)) return {ok:true,base,service:"NIS",route:base,nisBorough:busNISBoroughForPrefix(base)||null};
     if (prefix === "T") {
         if (base === "T000") return {ok:true,base,service:"SHUTTLE",route:base,shuttleType:"subway"};
         const busEntry=Object.keys(BUS_ROUTE_CATALOG).find(key=>key.toUpperCase()===base.toUpperCase());
@@ -11765,21 +11765,21 @@ function updateBusRoutePreview() {
     updateBusRouteNumberPlaceholder();
     const prefix=document.getElementById("busRoutePrefix")?.value || "";
     const numberInput=document.getElementById("busRouteNumber"), serviceSelect=document.getElementById("busRouteService"), locationInput=document.getElementById("busSightingLocation");
-    const nisRoute=prefix === "NIS" ? "NIS" : rawBusBaseRoute();
-    if(isBusNISPrefix(nisRoute)) {
-        const borough=busNISBoroughForPrefix(nisRoute);
+    const nisSelection=getBusNISSelection();
+    if(nisSelection) {
+        const borough=nisSelection.nisSource ? busNISBoroughForPrefix(nisSelection.base) : "";
         document.getElementById("busRouteServiceWrap")?.classList.remove("hidden");
         updateBusShuttleFields(false);
-        if(numberInput){numberInput.value=nisRoute==="NIS"?"":numberInput.value;numberInput.disabled=nisRoute==="NIS";numberInput.placeholder=nisRoute==="NIS"?"Not required for NIS":"Enter 0 for NIS";}
+        if(numberInput){numberInput.disabled=prefix==="NIS";numberInput.placeholder=prefix==="NIS"?"Not required for NIS":"0 = NIS";}
         if(serviceSelect){serviceSelect.innerHTML='<option value="NIS">Not In Service</option>';serviceSelect.disabled=true;}
         selectedBusStop=null;
         const stopButton=document.getElementById("busStopModeButton"), customButton=document.getElementById("busCustomModeButton");
-        if (stopButton) stopButton.textContent=borough?`Search ${borough} stops`:"Search all MTA stops";
+        if(stopButton) stopButton.textContent=nisSelection.nisSource?`Search ${borough} stops`:"Search all MTA stops";
         stopButton?.classList.toggle("active",busLocationMode==="stop"); customButton?.classList.toggle("active",busLocationMode==="custom");
-        if(locationInput){locationInput.disabled=false;locationInput.placeholder=busLocationMode==="stop"?`Search any bus stop (${nisRoute})`:"Enter location (optional)";}
-        const preview=document.getElementById("busRoutePreview"); if(preview)preview.textContent=`${nisRoute}: Not In Service${borough ? ` (${borough})` : ""}`;
+        if(locationInput){locationInput.disabled=false;locationInput.placeholder=busLocationMode==="stop"?(nisSelection.nisSource?`Search ${borough} stops (NIS)`:"Search any bus stop (NIS)"):"Enter location (optional)";}
+        const preview=document.getElementById("busRoutePreview"); if(preview)preview.textContent=`${nisSelection.base}: Not In Service`;
         const shuttleHint=document.getElementById("busShuttleNumberHint"); if(shuttleHint){shuttleHint.textContent="";shuttleHint.classList.add("hidden");}
-        const note=document.getElementById("busStopSearchNote"); if(note)note.textContent=busLocationMode==="stop"?(borough?`${nisRoute} buses can be logged at any official stop in ${borough}.` : "NIS buses can be logged at any stop in the bundled stop database."):"NIS sightings do not require a passenger route. Enter a custom location if desired.";
+        const note=document.getElementById("busStopSearchNote"); if(note)note.textContent=busLocationMode==="stop"?(nisSelection.nisSource?`NIS buses can be logged at any official stop in ${borough}.`:"NIS buses can be logged at any stop in the bundled stop database."):"NIS sightings do not require a passenger route. Enter a custom location if desired.";
         if(busLocationMode==="stop" && locationInput?.value.trim()) handleBusLocationInput();
         else document.getElementById("busStopResults")?.classList.add("hidden");
         return;
@@ -14001,7 +14001,7 @@ function railroadEditOptionsHTML(system,currentLine){
     return custom+nis+options;
 }
 function busEditRouteControlHTML(currentLine,id){
-    return `<input id="edit-line-${id}" type="text" maxlength="20" autocomplete="off" value="${escapeHTML(currentLine||"")}" placeholder="Example: B46, B35 LTD, NIS, or B0" oninput="handleBusEditRouteInput(${Number(id)})">`;
+    return `<input id="edit-line-${id}" type="text" maxlength="20" autocomplete="off" value="${escapeHTML(currentLine||"")}" placeholder="Example: B46, B35 LTD, NIS, or B + 0 for Brooklyn NIS" oninput="handleBusEditRouteInput(${Number(id)})">`;
 }
 
 const editBusStopSelections = new Map();
@@ -14032,7 +14032,7 @@ function handleBusEditRouteInput(id) {
     handleBusEditLocationInput(id);
 }
 
-function handleBusEditLocationInput(id) {
+async function handleBusEditLocationInput(id) {
     const input=document.getElementById(`edit-station-${id}`);
     const routeInput=document.getElementById(`edit-line-${id}`);
     const results=document.getElementById(`edit-bus-stop-results-${id}`);
@@ -14046,6 +14046,8 @@ function handleBusEditLocationInput(id) {
         if(note)note.textContent=isBusNISPrefix(route)?(busNISBoroughForPrefix(route)?`Search official stops in ${busNISBoroughForPrefix(route)} for this NIS sighting.`:"Search any official bus stop for this NIS sighting."):isBusShuttleRoute(route)?"Search any official MTA bus stop for this shuttle sighting.":"Search official stops for the entered bus route. Custom locations are also allowed.";
         return;
     }
+    if(route==="NIS" || isBusNISPrefix(route) || isBusShuttleRoute(route)) await ensureIndependentRecentBusStopsLoaded();
+    if(input.value.trim()!==q && normalizeBusStopSearch(input.value)!==q) return;
     const stops=getBundledBusStopsForSavedRoute(route);
     if(!stops.length){
         results.classList.add("hidden");results.innerHTML="";
