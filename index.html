@@ -1673,6 +1673,14 @@
     .bus-shuttle-details select { width:100%; padding:12px; font-size:16px; border:1px solid var(--fi-border); border-radius:9px; background:#fff; color:#000; }
     .bus-shuttle-hint { color:var(--fi-muted); font-size:12px; line-height:1.4; margin-top:6px; }
     .bus-stop-recent-label { display:inline-block; margin-top:4px; font-size:11px; font-weight:800; color:#d8a24a; }
+    .sighting-route-block { display:block; margin-top:5px; }
+    .sighting-route-row { display:flex; align-items:center; flex-wrap:wrap; gap:0; }
+    .shuttle-details-inline { display:inline-flex; align-items:center; justify-content:center; gap:6px; margin:0 0 0 10px; vertical-align:middle; }
+    .shuttle-details-trigger { display:inline-flex; align-items:center; gap:5px; padding:0; margin:0; border:0; border-radius:0; background:transparent; color:var(--fi-link, #69a9ff); font:inherit; font-size:13px; font-weight:650; text-decoration:none; cursor:pointer; box-shadow:none; }
+    .shuttle-details-trigger:hover,.shuttle-details-trigger:focus-visible { background:transparent; color:var(--fi-link, #69a9ff); text-decoration:underline; outline-offset:3px; }
+    .shuttle-info-icon { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; box-sizing:border-box; border:1.5px solid currentColor; border-radius:50%; font-size:10px; font-weight:800; line-height:1; }
+    .shuttle-details-panel { margin-top:8px; padding:10px 12px; border:1px solid var(--fi-border); border-radius:9px; background:var(--fi-panel); font-size:13px; line-height:1.5; }
+    .shuttle-details-panel[hidden] { display:none !important; }
     @media(max-width:600px){ .bus-shuttle-grid { grid-template-columns:1fr; } }
 
     /* Phase 5.3F-P — railroad branch/line + station integration */
@@ -2848,7 +2856,7 @@ function renderFleetSystem() {
     const isRailroad = config.id === "lirr" || config.id === "metro-north";
 
     const sightingsSearch=document.getElementById("sightingsSearch");
-    if(sightingsSearch) sightingsSearch.placeholder=isBus ? "Search bus, fleet, stop, notes" : "Search car, fleet, station, notes, or consist car";
+    if(sightingsSearch) sightingsSearch.placeholder=isBus ? "Search bus, fleet, stop, notes, or station" : "Search car, fleet, station, notes, or consist car";
     const advancedStationLabel=document.getElementById("sightingsStationFilter")?.closest("label");
     if(advancedStationLabel && advancedStationLabel.firstChild) advancedStationLabel.firstChild.textContent=isBus ? "Stop" : "Station";
     const consistFilter=document.getElementById("sightingsConsistFilter");
@@ -11713,6 +11721,94 @@ function updateBusRouteNumberPlaceholder() {
 
 const BUS_SHUTTLE_TRAIN_LINES = Object.freeze(["1","2","3","4","5","6","7","A","C","E","B","D","F","M","G","J","Z","L","N","Q","R","W","S","SIR"]);
 
+// Shuttle details are kept as a private, machine-readable note marker so this
+// release remains compatible with the existing bus_sightings schema. The UI
+// treats them as structured shuttle metadata, never as user-facing Notes.
+const BUS_SHUTTLE_NOTE_MARKER = "[[FI_BUS_SHUTTLE_DETAILS:";
+function encodeBusShuttleNote(details, userNotes="") {
+    const cleanDetails={line:String(details?.line||"").trim(),from:String(details?.from||"").trim(),to:String(details?.to||"").trim()};
+    if(!cleanDetails.line || !cleanDetails.from || !cleanDetails.to) return String(userNotes||"").trim() || null;
+    const marker=`${BUS_SHUTTLE_NOTE_MARKER}${encodeURIComponent(JSON.stringify(cleanDetails))}]]`;
+    return [marker,String(userNotes||"").trim()].filter(Boolean).join("\n");
+}
+function parseBusShuttleNote(notes) {
+    const raw=String(notes||"");
+    const markerMatch=raw.match(/\[\[FI_BUS_SHUTTLE_DETAILS:([^\]]+)\]\]/);
+    if(markerMatch) {
+        try {
+            const value=JSON.parse(decodeURIComponent(markerMatch[1]));
+            if(value?.line && value?.from && value?.to) return {line:String(value.line),from:String(value.from),to:String(value.to)};
+        } catch(error) { console.warn("Could not parse saved bus shuttle details:",error); }
+    }
+    // Backward compatibility for shuttle descriptions saved before this UI.
+    // Older T000 notes use: "Shuttle details — Replacing line 3; covered segment: A to B."
+    const replacingLine=raw.match(/Shuttle\s+details\s*[—–-]\s*Replacing\s+line\s+([^;\n.]+);\s*covered\s+segment:\s*(.+?)\s+to\s+(.+?)\.?\s*(?:\n|$)/i);
+    if(replacingLine) return {line:replacingLine[1].trim(),from:replacingLine[2].trim(),to:replacingLine[3].trim()};
+
+    const legacy=raw.match(/(?:Subway shuttle|[^;\n.]+):\s*line\s+([^;]+);\s*covered segment:\s*(.+?)\s*(?:↔|→|<->)\s*(.+?)\./i);
+    if(legacy) return {line:legacy[1].trim(),from:legacy[2].trim(),to:legacy[3].trim()};
+    return null;
+}
+function getBusSightingShuttleDetails(sighting) {
+    if(!sighting || !isBusShuttleRoute(sighting.line)) return null;
+
+    // Saved metadata takes priority, including manually configured T000 routes.
+    const saved=parseBusShuttleNote(sighting.notes);
+    if(saved) return saved;
+
+    // getSubwayShuttleCatalogEntry returns a wrapper. The actual line and
+    // endpoints live under .shuttle; reading the wrapper made every catalog
+    // route appear to have no details.
+    const entry=getSubwayShuttleCatalogEntry(sighting.line);
+    const catalog=entry?.shuttle || SUBWAY_SHUTTLE_CATALOG?.[String(sighting.line||"").toUpperCase()];
+    if(!catalog) {
+        return {line:"",segment:"Details were not recorded with this sighting."};
+    }
+
+    const [from,to]=shuttleCatalogEndpoints(catalog);
+    if(catalog.line && from && to) return {line:String(catalog.line),from,to};
+
+    // Some historical catalog entries describe a corridor without two
+    // separately stored endpoints. Still show their supplied description.
+    if(catalog.line && catalog.name) return {line:String(catalog.line),segment:String(catalog.name)};
+    return {line:"",segment:"Details were not recorded with this sighting."};
+}
+function cleanBusSightingNotes(notes) {
+    let value=String(notes||"");
+    value=value.replace(/\[\[FI_BUS_SHUTTLE_DETAILS:[^\]]+\]\]/g, "");
+
+    // Remove a complete legacy shuttle-details line, not just the shortest
+    // possible endpoint match. The old lazy expression stopped after the
+    // first character of the destination (for example "N" in "New Lots Av"),
+    // leaving the rest of the destination visible as stray Notes text.
+    value=value.replace(/^\s*Shuttle\s+details\s*[—–-]\s*Replacing\s+line\s+[^;\r\n.]+;\s*covered\s+segment:\s*.+\s+to\s+.+?\.?\s*$/gim, "");
+
+    // Also support the other legacy shuttle format, consuming its complete
+    // standalone line while leaving any separate user-note lines untouched.
+    value=value.replace(/^\s*(?:Subway shuttle|[^;\r\n.]+):\s*line\s+[^;\r\n]+;\s*covered segment:\s*.+\s*(?:↔|→|<->)\s*.+?\.\s*$/gim, "");
+    return value.replace(/^\s*[;\n]+|[;\n]+\s*$/g, "").trim();
+}
+function toggleBusShuttleDetails(sightingId) {
+    const panel=document.getElementById(`bus-shuttle-details-${Number(sightingId)}`);
+    const trigger=document.getElementById(`bus-shuttle-trigger-${Number(sightingId)}`);
+    if(!panel) return;
+    const opening=panel.hidden;
+    panel.hidden=!opening;
+    trigger?.setAttribute("aria-expanded",opening?"true":"false");
+}
+function busShuttleDetailsDisplayHTML(sighting) {
+    const details=getBusSightingShuttleDetails(sighting);
+    if(!details) return {trigger:"",panel:""};
+    const id=Number(sighting.id);
+    const segment=details.from && details.to
+        ? `Covered segment: ${escapeHTML(details.from)} to ${escapeHTML(details.to)}.`
+        : `Covered segment: ${escapeHTML(details.segment || "Not specified")}.`;
+    return {
+        trigger:`<div class="shuttle-details-inline"><button type="button" class="shuttle-details-trigger" id="bus-shuttle-trigger-${id}" aria-expanded="false" aria-controls="bus-shuttle-details-${id}" onclick="toggleBusShuttleDetails(${id})"><span class="shuttle-info-icon" aria-hidden="true">i</span><span>Shuttle details</span></button></div>`,
+        panel:`<div class="shuttle-details-panel" id="bus-shuttle-details-${id}" hidden>${details.line ? `${lineDisplayHTML(details.line)} shuttle. ` : ""}${segment}</div>`
+    };
+}
+
 function shuttleDetailsHTML() {
     const lines=BUS_SHUTTLE_TRAIN_LINES.map(line=>`<option value="${line}">${line}</option>`).join("");
     return `<section id="busShuttleDetails" class="bus-shuttle-details hidden">
@@ -11945,10 +12041,9 @@ async function saveBusSightingImplementation() {
     const facilityLocation=document.getElementById("busFacilitySelect")?.value || "";
     if(busLocationMode==="facility" && !facilityLocation){if(status)status.textContent="Choose a bus depot first.";return;}
     const location=busLocationMode==="subway" ? subwayLocation : busLocationMode==="facility" ? facilityLocation : document.getElementById("busSightingLocation")?.value.trim() || "";
-    let notes=userNotes;
-    if(shuttleMode && shuttleTrainLine && shuttleFrom && shuttleTo) {
-        const shuttleDetails=`${subwayShuttleMode ? "Subway shuttle" : selected.route}: line ${shuttleTrainLine}; covered segment: ${shuttleFrom} ↔ ${shuttleTo}.`;
-        notes=[shuttleDetails,userNotes].filter(Boolean).join("\n");
+    let notes=userNotes || null;
+    if(subwayShuttleMode && shuttleTrainLine && shuttleFrom && shuttleTo) {
+        notes=encodeBusShuttleNote({line:shuttleTrainLine,from:shuttleFrom,to:shuttleTo},userNotes);
     }
     const payload={ system:"bus", user_id:null, car_number:pendingBusSighting.busNumber, fleet:pendingBusSighting.fleet, line:selected.route, station:location||null, notes:notes||null };
     payload.saved_at=offlineFieldTimestamp(requestedTimestamp.value);
@@ -13852,13 +13947,14 @@ function renderMySightings(data) {
 
     list.innerHTML = data.map(sighting => {
         const date = sighting.saved_at ? new Date(sighting.saved_at).toLocaleString() : "";
+        const shuttleDetails = system === "bus" ? busShuttleDetailsDisplayHTML(sighting) : {trigger:"",panel:""};
         return `
             <div id="sighting-${Number(sighting.id)}" style="padding:14px 0;border-bottom:1px solid var(--fi-border);">
                 <div style="font-size:20px;font-weight:bold;">${systemVehicleLabel} ${escapeHTML(sighting.car_number)}: ${escapeHTML(sighting.fleet)}</div>
-                <div style="margin-top:5px;">${routeLabel}: <strong id="sighting-line-${Number(sighting.id)}">${system === "subway" ? lineDisplayHTML(sighting.line) : escapeHTML(sighting.line || "—")}</strong></div>
+                <div class="sighting-route-block"><div class="sighting-route-row">${routeLabel}: <strong id="sighting-line-${Number(sighting.id)}">${system === "subway" ? lineDisplayHTML(sighting.line) : escapeHTML(sighting.line || "—")}</strong>${shuttleDetails.trigger}</div>${shuttleDetails.panel}</div>
                 ${outsideAssignmentHTML(system,sighting)}
                 ${sighting.station ? `<div style="margin-top:5px;"><strong>Location:</strong> <button type="button" class="location-history-link" data-location="${escapeHTML(encodeURIComponent(String(sighting.station)))}" data-location-system="${escapeHTML(system)}">${escapeHTML(friendlyStopName(sighting.station))}</button></div>` : ""}
-                ${sighting.notes ? `<div class="sighting-note-display"><strong>Notes:</strong> ${escapeHTML(sighting.notes)}</div>` : ""}
+                ${(system === "bus" ? cleanBusSightingNotes(sighting.notes) : String(sighting.notes||"").trim()) ? `<div class="sighting-note-display"><strong>Notes:</strong> ${escapeHTML(system === "bus" ? cleanBusSightingNotes(sighting.notes) : sighting.notes)}</div>` : ""}
                 <div class="account-small-note" style="margin-top:5px;">${escapeHTML(date)}</div>
                 <div class="sighting-actions">
                     <button type="button" onclick="openEditSighting(${Number(sighting.id)})">Edit</button>
@@ -14069,6 +14165,9 @@ function normalizeSavedBusRouteForStopSearch(value) {
 function isValidSavedBusRoute(value) {
     const normalized = normalizeSavedBusRouteForStopSearch(value);
     if (!normalized || isBusNISPrefix(normalized)) return isBusNISPrefix(normalized);
+    // Every T-prefixed shuttle identifier, including manually configured T000,
+    // is a valid saved bus route. Do not require a catalog entry for T000.
+    if (isBusShuttleRoute(normalized)) return true;
     if (Object.prototype.hasOwnProperty.call(SUBWAY_SHUTTLE_CATALOG,normalized)) return true;
     const match = normalized.match(/^(.*?)(?:-(SBS|LTD|RUSH))?$/);
     if (!match) return false;
@@ -14166,7 +14265,7 @@ function openEditSighting(id) {
         <input id="edit-datetime-${id}" type="datetime-local" value="${escapeHTML(toLocalDateTimeValue(sighting.saved_at))}" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
 
         <label for="edit-notes-${id}" style="margin-top:12px;">Notes (optional)</label>
-        <textarea id="edit-notes-${id}" maxlength="1000" placeholder="Add notes about this sighting.">${escapeHTML(sighting.notes || "")}</textarea>
+        <textarea id="edit-notes-${id}" maxlength="1000" placeholder="Add notes about this sighting.">${escapeHTML(system === "bus" ? cleanBusSightingNotes(sighting.notes) : (sighting.notes || ""))}</textarea>
 
         <div class="account-small-note" style="margin-top:8px;">Vehicle number and fleet stay locked so editing a sighting cannot change its identity.</div>
         ${system === "subway" ? `
@@ -14462,7 +14561,11 @@ async function saveSightingEdit(id) {
         ? normalizeSavedBusRouteForStopSearch(lineInput.value)
         : lineInput.value.trim();
     const newStation = stationInput?.value.trim() || "";
-    const newNotes = notesInput?.value.trim() || "";
+    const userEditedNotes = notesInput?.value.trim() || "";
+    const existingShuttleDetails = system === "bus" ? getBusSightingShuttleDetails(sighting) : null;
+    const newNotes = system === "bus" && existingShuttleDetails && isBusShuttleRoute(newLine)
+        ? encodeBusShuttleNote(existingShuttleDetails,userEditedNotes)
+        : userEditedNotes;
     const rawDate=datetimeInput?.value || "";
     if(!newLine){ if(status) status.textContent=`Choose or enter a ${system==="bus"?"route":system==="lirr"?"branch":"line"}.`; return; }
     if(system==="bus" && !isValidSavedBusRoute(newLine)){
