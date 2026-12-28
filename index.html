@@ -2246,10 +2246,10 @@
 
     <div id="databaseFreshnessCard" class="database-freshness-card" aria-label="Fleet database freshness">
         <div class="database-freshness-title">Database freshness</div>
-        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('subway')"><span>Subway</span><strong>Sep 26, 2026 ›</strong></button>
-        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('bus')"><span>Bus</span><strong>Sep 26, 2026 ›</strong></button>
-        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('lirr')"><span>LIRR</span><strong>Sep 26, 2026 ›</strong></button>
-        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('metro-north')"><span>Metro-North</span><strong>Sep 26, 2026 ›</strong></button>
+        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('subway')"><span>Subway</span><strong data-database-freshness="subway">Loading…</strong></button>
+        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('bus')"><span>Bus</span><strong data-database-freshness="bus">Loading…</strong></button>
+        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('lirr')"><span>LIRR</span><strong data-database-freshness="lirr">Loading…</strong></button>
+        <button type="button" class="database-freshness-row database-freshness-button" onclick="openDatabaseChangelog('metro-north')"><span>Metro-North</span><strong data-database-freshness="metro-north">Loading…</strong></button>
         <div class="account-small-note" style="margin-top:8px;">Last reviewed fleet and assignment data. Live assignments can change between database updates. Tap a system to view its changelog.</div>
     </div>
 
@@ -10387,7 +10387,7 @@ async function identifyBus() {
                     </div>
                     <input id="busSightingLocation" type="text" maxlength="120" autocomplete="off" placeholder="Search Stop Av / Stop St" oninput="handleBusLocationInput()" onfocus="handleBusLocationInput()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
                     <div id="busSavedLocationsWrap" class="hidden" style="margin-top:8px;"><div id="busSavedLocationPicker" class="hidden"><label for="busSavedLocationSelect">Saved custom locations</label><select id="busSavedLocationSelect" onchange="chooseSavedBusLocation(this.value)" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"></select></div><button type="button" onclick="saveCurrentBusLocation()" style="margin-top:8px;">Save this location</button><div id="busSavedLocationStatus" class="account-small-note" aria-live="polite"></div></div>
-                    <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><input type="search" placeholder="Search depots (optional)" aria-label="Search bus depots" oninput="filterFacilitySelect('busFacilitySelect',this.value)" style="width:100%;padding:10px;margin:6px 0;"><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML(pendingBusSighting?.busNumber)}</select></div>
+                    <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busDepotSearch">Bus depot</label><div class="station-picker"><input id="busDepotSearch" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Search or choose a bus depot" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"><div id="busDepotResults" class="station-picker-menu hidden" role="listbox" aria-label="Bus depots"></div></div><select id="busFacilitySelect" aria-hidden="true" tabindex="-1" style="display:none;">${busDepotOptionsHTML(pendingBusSighting?.busNumber)}</select></div>
                     <div id="busStopSearchNote" class="account-small-note" style="margin-top:6px;">Test mode has one dropdown stop: Stop Av / Stop St.</div>
                     <div id="busStopResults" class="bus-stop-results hidden" role="listbox" aria-label="Matching test bus stops"></div>
                 </div>
@@ -10473,7 +10473,7 @@ async function identifyBus() {
                 </div>
                 <input id="busSightingLocation" type="text" maxlength="120" disabled autocomplete="off" placeholder="Choose the route above, then search a bus stop" oninput="handleBusLocationInput()" onfocus="handleBusLocationInput()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
                 <div id="busSavedLocationsWrap" class="hidden" style="margin-top:8px;"><div id="busSavedLocationPicker" class="hidden"><label for="busSavedLocationSelect">Saved custom locations</label><select id="busSavedLocationSelect" onchange="chooseSavedBusLocation(this.value)" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"></select></div><button type="button" onclick="saveCurrentBusLocation()" style="margin-top:8px;">Save this location</button><div id="busSavedLocationStatus" class="account-small-note" aria-live="polite"></div></div>
-                <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busFacilitySelect">Bus depot</label><input type="search" placeholder="Search depots (optional)" aria-label="Search bus depots" oninput="filterFacilitySelect('busFacilitySelect',this.value)" style="width:100%;padding:10px;margin:6px 0;"><select id="busFacilitySelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${busDepotOptionsHTML(pendingBusSighting?.busNumber)}</select></div>
+                <div id="busFacilityLocationWrap" class="hidden" style="margin-top:8px;"><label for="busDepotSearch">Bus depot</label><div class="station-picker"><input id="busDepotSearch" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Search or choose a bus depot" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"><div id="busDepotResults" class="station-picker-menu hidden" role="listbox" aria-label="Bus depots"></div></div><select id="busFacilitySelect" aria-hidden="true" tabindex="-1" style="display:none;">${busDepotOptionsHTML(pendingBusSighting?.busNumber)}</select></div>
                 <div id="busStopSearchNote" class="account-small-note" style="margin-top:6px;">Search official MTA bus stops for the selected route, or switch to Custom location for a spot between stops.</div>
                 <div id="busStopResults" class="bus-stop-results hidden" role="listbox" aria-label="Matching bus stops"></div>
                 <div id="busSubwayLocationWrap" class="hidden" style="margin-top:8px;">
@@ -10560,6 +10560,86 @@ function filterFacilitySelect(selectId,query){
     }
     if(select.selectedOptions[0]?.hidden) select.value="";
 }
+
+function initializeFacilityPicker(inputId,selectId,menuId){
+    const input=document.getElementById(inputId);
+    const select=document.getElementById(selectId);
+    const menu=document.getElementById(menuId);
+    if(!input||!select||!menu||input.dataset.facilityPickerEnhanced==="1") return;
+    input.dataset.facilityPickerEnhanced="1";
+    let matches=[];
+    let activeIndex=-1;
+    const options=()=>[...select.options].filter(option=>option.value);
+    const close=()=>{menu.classList.add("hidden");input.setAttribute("aria-expanded","false");activeIndex=-1;};
+    const choose=option=>{
+        if(!option) return;
+        select.value=option.value;
+        input.value=option.textContent.trim();
+        close();
+        select.dispatchEvent(new Event("change",{bubbles:true}));
+        input.dispatchEvent(new Event("change",{bubbles:true}));
+    };
+    const normalizeFacilityQuery=value=>String(value||"")
+        .toLowerCase()
+        .normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"")
+        .replace(/[–—-]/g," ")
+        .replace(/[^a-z0-9\\s]/g," ")
+        .replace(/\\s+/g," ").trim();
+    const render=()=>{
+        const term=normalizeFacilityQuery(input.value);
+        matches=options().filter(option=>{
+            if(!term) return true;
+            const name=normalizeFacilityQuery(option.textContent);
+            return name.includes(term);
+        });
+        activeIndex=-1;
+        menu.innerHTML=matches.length
+            ? matches.map((option,index)=>`<button type="button" class="station-picker-option" role="option" aria-selected="${select.value===option.value?"true":"false"}" data-index="${index}"><span class="station-picker-name">${escapeHTML(option.textContent.trim())}</span></button>`).join("")
+            : `<div class="station-picker-empty">No matching ${inputId==="busDepotSearch"?"bus depots":"subway yards"}.</div>`;
+        menu.querySelectorAll(".station-picker-option").forEach(button=>{
+            button.addEventListener("mousedown",event=>event.preventDefault());
+            button.addEventListener("click",()=>choose(matches[Number(button.dataset.index)]));
+        });
+        menu.classList.remove("hidden");
+        input.setAttribute("aria-expanded","true");
+    };
+    input.addEventListener("focus",render);
+    input.addEventListener("input",()=>{
+        if(select.value && input.value.trim()!==select.selectedOptions[0]?.textContent.trim()) select.value="";
+        render();
+    });
+    input.addEventListener("keydown",event=>{
+        const buttons=[...menu.querySelectorAll(".station-picker-option")];
+        if(menu.classList.contains("hidden")||!buttons.length) return;
+        if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+            event.preventDefault();
+            activeIndex=event.key==="ArrowDown"?Math.min(activeIndex+1,buttons.length-1):Math.max(activeIndex-1,0);
+            buttons.forEach((button,index)=>button.classList.toggle("active",index===activeIndex));
+            buttons[activeIndex]?.scrollIntoView({block:"nearest"});
+        }else if(event.key==="Enter"&&activeIndex>=0){
+            event.preventDefault();choose(matches[activeIndex]);
+        }else if(event.key==="Escape") close();
+    });
+    input.addEventListener("blur",()=>setTimeout(close,120));
+    select.addEventListener("change",()=>{input.value=select.selectedOptions[0]?.textContent.trim()||"";});
+    if(select.value) input.value=select.selectedOptions[0]?.textContent.trim()||"";
+}
+function initializeFacilityPickers(root=document){
+    if(root.matches?.("#sightingYardSearch")) initializeFacilityPicker("sightingYardSearch","sightingYardSelect","sightingYardResults");
+    if(root.matches?.("#busDepotSearch")) initializeFacilityPicker("busDepotSearch","busFacilitySelect","busDepotResults");
+    root.querySelectorAll?.("#sightingYardSearch").forEach(()=>initializeFacilityPicker("sightingYardSearch","sightingYardSelect","sightingYardResults"));
+    root.querySelectorAll?.("#busDepotSearch").forEach(()=>initializeFacilityPicker("busDepotSearch","busFacilitySelect","busDepotResults"));
+}
+function observeFacilityPickers(){
+    initializeFacilityPickers();
+    if(typeof MutationObserver==="undefined") return;
+    new MutationObserver(records=>{
+        records.forEach(record=>record.addedNodes.forEach(node=>{
+            if(node.nodeType===1) initializeFacilityPickers(node);
+        }));
+    }).observe(document.body,{childList:true,subtree:true});
+}
+document.addEventListener("DOMContentLoaded",observeFacilityPickers);
 function setSubwayLocationMode(mode){
     subwaySightingLocationMode=mode==="yard"?"yard":"station";
     document.getElementById("subwayStationModeButton")?.classList.toggle("active",subwaySightingLocationMode==="station");
@@ -12525,7 +12605,7 @@ if (
                 <label style="margin-top:12px;">Location (optional)</label>
                 <div class="bus-location-mode" role="group" aria-label="Subway sighting location type"><button id="subwayStationModeButton" class="active" type="button" onclick="setSubwayLocationMode('station')">Station</button><button id="subwayYardModeButton" type="button" onclick="setSubwayLocationMode('yard')">Yard</button></div>
                 <input id="sightingStation" class="sighting-station" type="text" maxlength="100" autocomplete="off" placeholder="Example: Broadway Junction">
-                <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><input type="search" placeholder="Search yards (optional)" aria-label="Search subway yards" oninput="filterFacilitySelect('sightingYardSelect',this.value)" style="width:100%;padding:10px;margin-bottom:7px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML(pendingSighting?.line,pendingSighting?.fleet)}</select></div>
+                <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><div class="station-picker"><input id="sightingYardSearch" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Search or choose a subway yard" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"><div id="sightingYardResults" class="station-picker-menu hidden" role="listbox" aria-label="Subway yards"></div></div><select id="sightingYardSelect" aria-hidden="true" tabindex="-1" style="display:none;">${subwayYardOptionsHTML(pendingSighting?.line,pendingSighting?.fleet)}</select></div>
 
                 <label for="sightingNotes" style="margin-top:12px;">Notes (optional)</label>
                 <textarea id="sightingNotes" class="sighting-notes" maxlength="1000" placeholder="Add notes about this sighting."></textarea>
@@ -12846,7 +12926,7 @@ if (
             <label style="margin-top:12px;">Location (optional)</label>
             <div class="bus-location-mode" role="group" aria-label="Subway sighting location type"><button id="subwayStationModeButton" class="active" type="button" onclick="setSubwayLocationMode('station')">Station</button><button id="subwayYardModeButton" type="button" onclick="setSubwayLocationMode('yard')">Yard</button></div>
             <input id="sightingStation" class="sighting-station" type="text" maxlength="100" autocomplete="off" placeholder="Example: Broadway Junction">
-            <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><input type="search" placeholder="Search yards (optional)" aria-label="Search subway yards" oninput="filterFacilitySelect('sightingYardSelect',this.value)" style="width:100%;padding:10px;margin-bottom:7px;"><select id="sightingYardSelect" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">${subwayYardOptionsHTML(pendingSighting?.line,pendingSighting?.fleet)}</select></div>
+            <div id="sightingYardWrap" class="hidden" style="margin-top:8px;"><div class="station-picker"><input id="sightingYardSearch" type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" placeholder="Search or choose a subway yard" style="width:100%;padding:12px;font-size:16px;border-radius:9px;"><div id="sightingYardResults" class="station-picker-menu hidden" role="listbox" aria-label="Subway yards"></div></div><select id="sightingYardSelect" aria-hidden="true" tabindex="-1" style="display:none;">${subwayYardOptionsHTML(pendingSighting?.line,pendingSighting?.fleet)}</select></div>
 
             ${pastSightingFieldsHTML("train", "subwayPastSighting")}
 
@@ -13881,18 +13961,21 @@ function applySightingsFilters() {
             ? s.consist_cars.map(String)
             : [String(s.car_number || "")];
 
+        const visibleNotes = activeFleetSystem === "bus"
+            ? cleanBusSightingNotes(s.notes)
+            : String(s.notes || "").trim();
         const haystack = [
             s.car_number,
             ...consistCars,
             s.fleet,
             s.line,
             s.station,
-            s.notes
+            visibleNotes
         ].filter(Boolean).join(" ").toLowerCase();
 
         const savedTime = s.saved_at ? new Date(s.saved_at).getTime() : null;
         const hasStation = Boolean(String(s.station || "").trim());
-        const hasNotes = Boolean(String(s.notes || "").trim());
+        const hasNotes = Boolean(visibleNotes.trim());
         const isConsist = consistCars.length > 1;
 
         if (search && !haystack.includes(search)) return false;
@@ -14076,7 +14159,8 @@ function shareSightingText(sighting, system) {
         `${serviceLabel}: ${sighting.line || "—"}`,
         sighting.station ? `Location: ${sighting.station}` : null,
         sighting.saved_at ? `Spotted: ${new Date(sighting.saved_at).toLocaleString()}` : null,
-        sighting.notes ? `Notes: ${sighting.notes}` : null
+        (system === "bus" ? cleanBusSightingNotes(sighting.notes) : String(sighting.notes || "").trim())
+            ? `Notes: ${system === "bus" ? cleanBusSightingNotes(sighting.notes) : String(sighting.notes || "").trim()}` : null
     ].filter(Boolean);
     return parts.join("\n");
 }
@@ -15483,6 +15567,16 @@ const databaseChangelog = {
         ]}
     ]
 };
+
+function renderDatabaseFreshnessDates(){
+    ["subway","bus","lirr","metro-north"].forEach(system=>{
+        const target=document.querySelector(`[data-database-freshness="${system}"]`);
+        if(!target) return;
+        const latest=(databaseChangelog[system]||[])[0];
+        target.textContent=latest?.date ? `${latest.date} ›` : "Not recorded";
+    });
+}
+renderDatabaseFreshnessDates();
 
 function databaseChangelogSystemLabel(system) {
     return system === "lirr" ? "LIRR" : system === "metro-north" ? "Metro-North" : system === "bus" ? "Bus" : "Subway";
