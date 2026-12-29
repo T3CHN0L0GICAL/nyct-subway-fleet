@@ -695,6 +695,35 @@
         <select id="lineFilter"><option value="">All routes</option></select>
         <button id="clearSightingFilters" class="filter-button" type="button">Clear Filters</button>
       </div>
+      <details id="adminAdvancedSearch" style="margin-top:12px;padding:12px;border:1px solid var(--border,#333);border-radius:12px;background:var(--panel,#111);">
+        <summary style="cursor:pointer;font-weight:700;">Advanced Search</summary>
+        <div class="filters" style="margin-top:12px;">
+          <label>From date <input id="sightingDateFrom" type="date"></label>
+          <label>Through date <input id="sightingDateTo" type="date"></label>
+          <label>Station / stop
+            <select id="sightingStationFilter">
+              <option value="">Any location status</option>
+              <option value="with">Has station / stop</option>
+              <option value="without">No station / stop</option>
+            </select>
+          </label>
+          <label>Notes
+            <select id="sightingNotesFilter">
+              <option value="">Any notes status</option>
+              <option value="with">Has notes</option>
+              <option value="without">No notes</option>
+            </select>
+          </label>
+          <label>Sort
+            <select id="sightingSort">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="vehicle-asc">Vehicle number ↑</option>
+              <option value="vehicle-desc">Vehicle number ↓</option>
+            </select>
+          </label>
+        </div>
+      </details>
 
       <div id="sightingResultCount" class="result-count"></div>
 
@@ -935,13 +964,14 @@
         <div class="account-control-notice" id="accountBackendNotice">
           These controls call protected Supabase functions. Install the matching SQL migration before using them.
         </div>
+        <p id="accountSectorScopeNotice" class="system-only-note">Streak freezes and restorations are limited to the currently selected Admin sector.</p>
 
         <div class="account-controls-grid">
           <div class="account-control-card">
             <h3>Streak Freeze</h3>
             <p>Freeze one system at a time for any positive number of days. A freeze preserves an existing streak; it does not add sightings or progress.</p>
             <label for="accountFreezeSystem">System</label>
-            <select id="accountFreezeSystem">
+            <select id="accountFreezeSystem" disabled aria-describedby="accountSectorScopeNotice">
               <option value="subway">Subway</option><option value="bus">Bus</option>
               <option value="mnr">Metro-North</option><option value="lirr">LIRR</option>
             </select>
@@ -957,7 +987,7 @@
             <h3>Restore Streak</h3>
             <p>Separate from freezing. Restoration must be based on legitimate existing history and must not create fake sightings.</p>
             <label for="accountRestoreSystem">System</label>
-            <select id="accountRestoreSystem">
+            <select id="accountRestoreSystem" disabled aria-describedby="accountSectorScopeNotice">
               <option value="subway">Subway</option><option value="bus">Bus</option>
               <option value="mnr">Metro-North</option><option value="lirr">LIRR</option>
             </select>
@@ -1191,7 +1221,7 @@
     let statusResetTimer = null;
 
     function normalAdminStatus() {
-      return `Admin access confirmed — signed in as ${currentAdminProfile?.username || "administrator"}.`;
+      return `Admin access confirmed. Signed in as ${currentAdminProfile?.username || "administrator"}.`;
     }
 
     function setStatus(message, type = "normal", resetAfter = 0) {
@@ -2674,6 +2704,24 @@
     document.getElementById("lessMovementHistoryButton")?.addEventListener("click", () => { movementHistoryVisibleLimit = 6; loadMovementHistory(false); });
     document.getElementById("lessSightingsButton")?.addEventListener("click", () => { recentSightingsVisibleLimit = 6; loadDashboard(currentAdminProfile); });
 
+
+
+    // Shuttle details are stored in the legacy bus notes column for schema
+    // compatibility, but are metadata rather than user-entered Notes.
+    function cleanBusSightingNotes(notes) {
+      let value = String(notes || "");
+      value = value.replace(/\[\[FI_BUS_SHUTTLE_DETAILS:[^\]]+\]\]/g, "");
+      value = value.replace(/^\s*Shuttle\s+details\s*[—–-]\s*Replacing\s+line\s+[^;\r\n.]+;\s*covered\s+segment:\s*.+\s+to\s+.+?\.?\s*$/gim, "");
+      value = value.replace(/^\s*(?:Subway shuttle|[^;\r\n.]+):\s*line\s+[^;\r\n]+;\s*covered segment:\s*.+\s*(?:↔|→|<->)\s*.+?\.\s*$/gim, "");
+      return value.replace(/^\s*[;\n]+|[;\n]+\s*$/g, "").trim();
+    }
+
+    function visibleSightingNotes(sighting) {
+      return sightingSystem(sighting) === "bus"
+        ? cleanBusSightingNotes(sighting?.notes)
+        : String(sighting?.notes || "").trim();
+    }
+
     function loadDashboard(profile) {
       const systemSightings = sightings.filter(s => sightingSystem(s) === currentAdminSystem);
       renderUnclassifiedSightings();
@@ -2716,16 +2764,39 @@
       const search = (document.getElementById("sightingSearch")?.value || "").trim().toLowerCase();
       const fleetFilter = document.getElementById("fleetFilter")?.value || "";
       const lineFilter = document.getElementById("lineFilter")?.value || "";
+      const dateFrom = document.getElementById("sightingDateFrom")?.value || "";
+      const dateTo = document.getElementById("sightingDateTo")?.value || "";
+      const stationFilter = document.getElementById("sightingStationFilter")?.value || "";
+      const notesFilter = document.getElementById("sightingNotesFilter")?.value || "";
+      const sort = document.getElementById("sightingSort")?.value || "newest";
+      const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
+      const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
 
       const filteredSightings = systemSightings.filter(s => {
-        const haystack = [systemLabel(sightingSystem(s)), s.car_number, s.vehicle_number, s.fleet, s.line, s.route, s.notes]
+        const visibleNotes = visibleSightingNotes(s);
+        const location = String(s.station ?? s.stop ?? s.location ?? "").trim();
+        const savedTime = s.saved_at ? new Date(s.saved_at).getTime() : null;
+        const hasLocation = Boolean(location);
+        const hasNotes = Boolean(visibleNotes);
+        const haystack = [systemLabel(sightingSystem(s)), s.car_number, s.vehicle_number, s.fleet, s.line, s.route, location, visibleNotes]
           .map(v => v ?? "")
           .join(" ")
           .toLowerCase();
         const route = s.line ?? s.route ?? "";
         return (!search || haystack.includes(search)) &&
           (!fleetFilter || s.fleet === fleetFilter) &&
-          (!lineFilter || route === lineFilter);
+          (!lineFilter || route === lineFilter) &&
+          (fromTime === null || (savedTime !== null && savedTime >= fromTime)) &&
+          (toTime === null || (savedTime !== null && savedTime <= toTime)) &&
+          (stationFilter !== "with" || hasLocation) &&
+          (stationFilter !== "without" || !hasLocation) &&
+          (notesFilter !== "with" || hasNotes) &&
+          (notesFilter !== "without" || !hasNotes);
+      }).sort((a,b) => {
+        if (sort === "oldest") return new Date(a.saved_at || 0) - new Date(b.saved_at || 0);
+        if (sort === "vehicle-asc") return String(a.car_number ?? a.vehicle_number ?? "").localeCompare(String(b.car_number ?? b.vehicle_number ?? ""), undefined, {numeric:true});
+        if (sort === "vehicle-desc") return String(b.car_number ?? b.vehicle_number ?? "").localeCompare(String(a.car_number ?? a.vehicle_number ?? ""), undefined, {numeric:true});
+        return new Date(b.saved_at || 0) - new Date(a.saved_at || 0);
       });
 
       const sightingCount = document.getElementById("sightingResultCount");
@@ -2782,7 +2853,7 @@
                     sighting.saved_at
                   ).toLocaleString()
                 : "—",
-              sighting.notes ?? "—"
+              visibleSightingNotes(sighting) || "—"
             ];
 
             values.forEach((value, index) => {
@@ -3335,8 +3406,9 @@
 
       const freezeSystem = document.getElementById("accountFreezeSystem");
       const restoreSystem = document.getElementById("accountRestoreSystem");
-      if (freezeSystem) freezeSystem.value = "subway";
-      if (restoreSystem) restoreSystem.value = "subway";
+      if (freezeSystem) freezeSystem.value = MANAGED_SYSTEMS.includes(currentAdminSystem) ? currentAdminSystem : "subway";
+      if (restoreSystem) restoreSystem.value = MANAGED_SYSTEMS.includes(currentAdminSystem) ? currentAdminSystem : "subway";
+      syncManagedAccountSectorScope();
       loadManagedAccountControls(profile.id);
     }
 
@@ -3344,6 +3416,22 @@
     const MANAGED_SYSTEM_LABELS = { subway:"Subway", bus:"Bus", mnr:"Metro-North", lirr:"LIRR" };
 
     async function callAccountAdminRpc(name, args) {
+      const scopedStreakActions = new Set([
+        "admin_create_streak_freeze", "admin_extend_streak_freeze",
+        "admin_end_streak_freeze", "admin_restore_streak",
+        "admin_set_streak_freeze"
+      ]);
+      if (scopedStreakActions.has(name)) {
+        const requestedSystem = args?.target_system || args?.p_system;
+        if (!MANAGED_SYSTEMS.includes(currentAdminSystem) || requestedSystem !== currentAdminSystem) {
+          throw new Error("Streak actions are restricted to the currently selected Admin sector.");
+        }
+        const { error: contextError } = await supabaseClient.rpc(
+          "admin_set_streak_sector_context",
+          { p_system: currentAdminSystem }
+        );
+        if (contextError) throw contextError;
+      }
       const { data, error } = await supabaseClient.rpc(name, args);
       if (error) throw error;
       return data;
@@ -3375,82 +3463,142 @@
       }).join("\n");
     }
 
+    function syncManagedAccountSectorScope() {
+      const system = MANAGED_SYSTEMS.includes(currentAdminSystem) ? currentAdminSystem : "";
+      const freezeSystem = document.getElementById("accountFreezeSystem");
+      const restoreSystem = document.getElementById("accountRestoreSystem");
+      if (freezeSystem) { freezeSystem.value = system || "subway"; freezeSystem.disabled = true; }
+      if (restoreSystem) { restoreSystem.value = system || "subway"; restoreSystem.disabled = true; }
+      const notice = document.getElementById("accountSectorScopeNotice");
+      if (notice) notice.textContent = system
+        ? `Streak freezes and restorations are restricted to ${MANAGED_SYSTEM_LABELS[system]}. Switch Admin sectors to manage a different system.`
+        : "Streak controls are unavailable while viewing Unclassified.";
+      const enabled = Boolean(system && selectedManagedProfileId);
+      ["accountApplyFreezeButton","accountRestoreButton"].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.disabled = !enabled;
+      });
+      if (!enabled) ["accountExtendFreezeButton","accountEndFreezeButton"].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.disabled = true;
+      });
+    }
+
     async function loadManagedAccountControls(userId) {
       const freezeStatus = document.getElementById("accountFreezeStatus");
       const restoreStatus = document.getElementById("accountRestoreStatus");
       const audit = document.getElementById("managedAccountAudit");
       const backendNotice = document.getElementById("accountBackendNotice");
-      if (backendNotice) backendNotice.textContent = "Checking the Supabase account-controls migration…";
+      syncManagedAccountSectorScope();
+
+      const system = MANAGED_SYSTEMS.includes(currentAdminSystem) ? currentAdminSystem : "";
+      if (!system) {
+        if (freezeStatus) freezeStatus.textContent = "Streak controls are unavailable in Unclassified.";
+        if (restoreStatus) restoreStatus.textContent = "Select Subway, Bus, Metro-North, or LIRR to manage a streak.";
+        if (audit) audit.textContent = "Streak audit history is hidden in Unclassified.";
+        if (backendNotice) backendNotice.textContent = "Select a fleet sector to load its protected streak controls.";
+        return;
+      }
+
+      if (backendNotice) backendNotice.textContent = `Loading protected ${MANAGED_SYSTEM_LABELS[system]} account controls…`;
       if (freezeStatus) freezeStatus.textContent = "Loading freezes…";
+      if (restoreStatus) restoreStatus.textContent = "Loading restoration history…";
       if (audit) audit.textContent = "Loading audit history…";
+
       try {
-        const system = document.getElementById("accountFreezeSystem")?.value || "subway";
-        const { data, error } = await supabaseClient.from("streak_freezes")
-          .select("id, system, start_date, end_date, cancelled_at")
-          .eq("user_id", userId).eq("system", system).is("cancelled_at", null)
-          .order("start_date", { ascending:false }).limit(10);
-        if (error) throw error;
-        const today = new Date(); today.setHours(0,0,0,0);
-        const active = (data || []).find(row => new Date(`${row.end_date}T00:00:00`) >= today);
+        // Set the server-side sector context before every protected read.
+        const { error: contextError } = await supabaseClient.rpc(
+          "admin_set_streak_sector_context",
+          { p_system: system }
+        );
+        if (contextError) throw contextError;
+
+        const { data: controls, error: controlsError } = await supabaseClient.rpc(
+          "admin_get_streak_controls",
+          { p_user_id: userId }
+        );
+        if (controlsError) throw controlsError;
+
+        const dbSystem = system === "mnr" ? "metro-north" : system;
+        const freezes = Array.isArray(controls?.freezes) ? controls.freezes : [];
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const active = freezes
+          .filter(row => row.system === dbSystem && !row.cancelled_at && new Date(`${row.end_date}T00:00:00`) >= today)
+          .sort((a,b) => String(b.end_date).localeCompare(String(a.end_date)))[0];
+
         if (freezeStatus) freezeStatus.textContent = active
           ? `${MANAGED_SYSTEM_LABELS[system]} freeze: ${active.start_date} through ${active.end_date}.`
           : `No active ${MANAGED_SYSTEM_LABELS[system]} freeze.`;
-        if (backendNotice) backendNotice.textContent = "Streak freeze table detected. Verifying admin functions…";
+
         const extend = document.getElementById("accountExtendFreezeButton");
         const end = document.getElementById("accountEndFreezeButton");
         if (extend) extend.disabled = !active;
         if (end) end.disabled = !active;
-      } catch (error) {
-        if (freezeStatus) freezeStatus.textContent = `Freeze data unavailable: ${error.message || error}. Apply the SQL migration if the table is missing.`;
-        ["accountApplyFreezeButton","accountExtendFreezeButton","accountEndFreezeButton","accountRestoreButton","accountDeleteButton"].forEach(id=>{const b=document.getElementById(id);if(b)b.disabled=true;});
-      }
-      try {
-        const { data, error } = await supabaseClient.rpc("admin_get_account_audit", { target_user_id:userId });
-        if (error) throw error;
-        if (backendNotice) backendNotice.textContent = "Supabase migration detected. Account-control backend is available.";
+
+        const restorations = Array.isArray(controls?.restorations) ? controls.restorations : [];
+        const latestRestoration = restorations
+          .filter(row => row.system === dbSystem)
+          .sort((a,b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+        if (restoreStatus) restoreStatus.textContent = latestRestoration
+          ? `Latest restoration: ${latestRestoration.restored_streak_days} days through ${latestRestoration.through_date}. Recorded ${new Date(latestRestoration.created_at).toLocaleString()}.`
+          : `No ${MANAGED_SYSTEM_LABELS[system]} restoration recorded. Restorations never insert sightings.`;
+
+        // This RPC also uses the server-side sector context and preserves the
+        // account-wide non-streak audit entries while restricting streak entries.
+        const { data: auditData, error: auditError } = await supabaseClient.rpc(
+          "admin_get_account_audit",
+          { target_user_id: userId }
+        );
+        if (auditError) throw auditError;
+
+        const rows = Array.isArray(auditData) ? auditData : [];
         if (audit) {
-          const rows = Array.isArray(data) ? data : [];
           audit.replaceChildren();
           audit.classList.toggle("activity-audit", rows.length > 0);
           audit.classList.toggle("empty", rows.length === 0);
-          if (!rows.length) { audit.textContent = "No admin actions recorded for this account."; }
-          else rows.forEach(entry => {
-            const item = document.createElement("div"); item.className = "activity-item";
-            const icon = document.createElement("div"); icon.className = "activity-icon";
-            const action = String(entry.action || "").toLowerCase();
-            icon.textContent = action.includes("freeze") ? "❄️" : action.includes("restor") ? "↻" : "🛡️";
-            const body = document.createElement("div");
-            const title = document.createElement("div"); title.className = "activity-title"; title.textContent = managedAuditActionLabel(entry.action);
-            const detail = document.createElement("div"); detail.className = "activity-detail";
-            const systemLabel = entry.system ? (MANAGED_SYSTEM_LABELS[entry.system] || entry.system) : "";
-            const targetLabel = entry.target_username || entry.username || "Selected account";
-            detail.textContent = `${targetLabel} · By ${entry.actor_username || "Admin"}${systemLabel ? ` · ${systemLabel}` : ""}`;
-            body.append(title,detail);
-            if (entry.details && typeof entry.details === "object" && Object.keys(entry.details).length) {
-              const disclosure = document.createElement("details"); disclosure.className = "activity-audit-details";
-              const summary = document.createElement("summary"); summary.textContent = "View action details";
-              const pre = document.createElement("pre"); pre.textContent = managedAuditDetailsText(entry.details);
-              disclosure.append(summary,pre); body.appendChild(disclosure);
-            }
-            const time = document.createElement("div"); time.className = "activity-time"; time.textContent = entry.created_at ? new Date(entry.created_at).toLocaleString() : "";
-            item.append(icon,body,time); audit.appendChild(item);
-          });
+          if (!rows.length) {
+            audit.textContent = "No admin actions recorded for this account.";
+          } else {
+            rows.forEach(entry => {
+              const item = document.createElement("div"); item.className = "activity-item";
+              const icon = document.createElement("div"); icon.className = "activity-icon";
+              const action = String(entry.action || "").toLowerCase();
+              icon.textContent = action.includes("freeze") ? "❄️" : action.includes("restor") ? "↻" : "🛡️";
+              const body = document.createElement("div");
+              const title = document.createElement("div"); title.className = "activity-title";
+              title.textContent = managedAuditActionLabel(entry.action);
+              const detail = document.createElement("div"); detail.className = "activity-detail";
+              const entrySystem = entry.system || "";
+              const shownSystem = entrySystem === "metro-north" ? "mnr" : entrySystem;
+              const systemText = shownSystem ? (MANAGED_SYSTEM_LABELS[shownSystem] || entrySystem) : "";
+              const targetLabel = entry.target_username || entry.username || "Selected account";
+              detail.textContent = `${targetLabel} · By ${entry.actor_username || "Admin"}${systemText ? ` · ${systemText}` : ""}`;
+              body.append(title, detail);
+              if (entry.details && typeof entry.details === "object" && Object.keys(entry.details).length) {
+                const disclosure = document.createElement("details"); disclosure.className = "activity-audit-details";
+                const summary = document.createElement("summary"); summary.textContent = "View action details";
+                const pre = document.createElement("pre"); pre.textContent = managedAuditDetailsText(entry.details);
+                disclosure.append(summary, pre); body.appendChild(disclosure);
+              }
+              const time = document.createElement("div"); time.className = "activity-time";
+              time.textContent = entry.created_at ? new Date(entry.created_at).toLocaleString() : "";
+              item.append(icon, body, time); audit.appendChild(item);
+            });
+          }
         }
+        if (backendNotice) backendNotice.textContent = `Protected ${MANAGED_SYSTEM_LABELS[system]} streak controls are connected.`;
       } catch (error) {
-        if (audit) audit.textContent = `Audit history unavailable: ${error.message || error}.`;
-        if (backendNotice) backendNotice.textContent = `Admin functions unavailable: ${error.message || error}. Confirm the migration completed and refresh the page.`;
+        const message = error.message || String(error);
+        if (freezeStatus) freezeStatus.textContent = `Freeze data unavailable: ${message}`;
+        if (restoreStatus) restoreStatus.textContent = `Restoration history unavailable: ${message}`;
+        if (audit) audit.textContent = `Audit history unavailable: ${message}`;
+        if (backendNotice) backendNotice.textContent = `Account-control backend error: ${message}`;
+        ["accountApplyFreezeButton","accountExtendFreezeButton","accountEndFreezeButton","accountRestoreButton"].forEach(id => {
+          const button = document.getElementById(id);
+          if (button) button.disabled = true;
+        });
       }
-      try {
-        const restoreSystem = document.getElementById("accountRestoreSystem")?.value || "subway";
-        const { data: restoration, error: restorationError } = await supabaseClient.from("streak_restorations")
-          .select("restored_streak_days, through_date, created_at")
-          .eq("user_id", userId).eq("system", restoreSystem)
-          .order("created_at", { ascending:false }).limit(1).maybeSingle();
-        if (restorationError) throw restorationError;
-        if (restoreStatus) restoreStatus.textContent = restoration
-          ? `Latest restoration: ${restoration.restored_streak_days} days through ${restoration.through_date}. Recorded ${new Date(restoration.created_at).toLocaleString()}.`
-          : `No ${MANAGED_SYSTEM_LABELS[restoreSystem]} restoration recorded. Restorations never insert sightings.`;
-      } catch (error) { if (restoreStatus) restoreStatus.textContent = `Restoration history unavailable: ${error.message || error}.`; }
     }
 
     async function runManagedAccountAction(buttonId, busyText, action) {
@@ -3474,7 +3622,7 @@
     }
 
     async function applyManagedFreeze(extend=false) {
-      const system=document.getElementById("accountFreezeSystem").value;
+      const system=currentAdminSystem;
       const days=Number(document.getElementById("accountFreezeDays").value);
       if(!MANAGED_SYSTEMS.includes(system)||!Number.isInteger(days)||days<1) { setStatus("Enter a positive whole number of days.","error",4500); return; }
       await runManagedAccountAction(extend?"accountExtendFreezeButton":"accountApplyFreezeButton",extend?"Extending…":"Applying…",async profile=>{
@@ -3483,7 +3631,7 @@
     }
 
     async function endManagedFreeze() {
-      const system=document.getElementById("accountFreezeSystem").value;
+      const system=currentAdminSystem;
       if(!MANAGED_SYSTEMS.includes(system)) { setStatus("Choose a valid system.","error",4500); return; }
       if(!window.confirm(`End the ${MANAGED_SYSTEM_LABELS[system]} freeze early?`)) return;
       await runManagedAccountAction("accountEndFreezeButton","Ending…",async profile=>{
@@ -3492,7 +3640,7 @@
     }
 
     async function restoreManagedStreak() {
-      const system=document.getElementById("accountRestoreSystem").value;
+      const system=currentAdminSystem;
       const days=Number(document.getElementById("accountRestoreDays").value);
       const through=document.getElementById("accountRestoreThroughDate").value;
       if(!MANAGED_SYSTEMS.includes(system)||!Number.isInteger(days)||days<1||!through) { setStatus("Enter a valid system, positive streak length, and end date.","error",5000); return; }
@@ -3558,6 +3706,8 @@
       document.getElementById("sightingSearch").value = "";
       document.getElementById("fleetFilter").value = "";
       document.getElementById("lineFilter").value = "";
+      ["sightingDateFrom","sightingDateTo","sightingStationFilter","sightingNotesFilter"].forEach(id => { const el=document.getElementById(id); if(el) el.value=""; });
+      const sightingSort=document.getElementById("sightingSort"); if(sightingSort) sightingSort.value="newest";
       recentSightingsVisibleLimit = 6;
       movementHistoryVisibleLimit = 6;
       populateSightingFilters();
@@ -3565,6 +3715,8 @@
       loadDashboard(currentAdminProfile);
       loadMovementHistory();
       if (currentAdminSystem === "bus") loadBusAssignmentReports();
+      syncManagedAccountSectorScope();
+      if (selectedManagedProfileId) loadManagedAccountControls(selectedManagedProfileId);
     }
 
     function setupAdminSystemSwitcher() {
@@ -3575,7 +3727,7 @@
 
     function setupFilters() {
       document.getElementById("refreshSightingsButton")?.addEventListener("click", refreshSightingsForCurrentSystem);
-      ["sightingSearch", "fleetFilter", "lineFilter"].forEach(id => {
+      ["sightingSearch", "fleetFilter", "lineFilter", "sightingDateFrom", "sightingDateTo", "sightingStationFilter", "sightingNotesFilter", "sightingSort"].forEach(id => {
         const el = document.getElementById(id);
         el?.addEventListener(id === "sightingSearch" ? "input" : "change", () => { recentSightingsVisibleLimit = 6; loadDashboard(currentAdminProfile); });
       });
@@ -3587,6 +3739,8 @@
         document.getElementById("sightingSearch").value = "";
         document.getElementById("fleetFilter").value = "";
         document.getElementById("lineFilter").value = "";
+        ["sightingDateFrom","sightingDateTo","sightingStationFilter","sightingNotesFilter"].forEach(id => { const el=document.getElementById(id); if(el) el.value=""; });
+        const sort=document.getElementById("sightingSort"); if(sort) sort.value="newest";
         recentSightingsVisibleLimit = 6;
         loadDashboard(currentAdminProfile);
       });
@@ -3600,8 +3754,6 @@
       document.getElementById("accountEndFreezeButton")?.addEventListener("click", endManagedFreeze);
       document.getElementById("accountRestoreButton")?.addEventListener("click", restoreManagedStreak);
       document.getElementById("accountDeleteButton")?.addEventListener("click", deleteManagedAccount);
-      document.getElementById("accountFreezeSystem")?.addEventListener("change", () => { if(selectedManagedProfileId) loadManagedAccountControls(selectedManagedProfileId); });
-      document.getElementById("accountRestoreSystem")?.addEventListener("change", () => { if(selectedManagedProfileId) loadManagedAccountControls(selectedManagedProfileId); });
 
       document.getElementById("activitySearch")
         ?.addEventListener("input", renderAdminActivity);
