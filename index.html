@@ -1844,6 +1844,28 @@
         padding:8px 5px !important; font-size:14px !important;
         overflow:hidden; text-overflow:clip;
     }
+
+    /* R142 6346–6350 memorial result treatment. Scoped to the retired set only. */
+    .r142-memorial-result { border-color:#555 !important; background:linear-gradient(155deg,#151515 0%,#050505 72%) !important; box-shadow:0 8px 28px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.045) !important; }
+    .r142-memorial-hero { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px; align-items:center; padding:20px; margin:-4px -4px 18px; border:1px solid #555; border-radius:13px; background:linear-gradient(120deg,#242424,#090909 68%); }
+    .r142-memorial-kicker { color:#bdbdbd; font-size:10px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
+    .r142-memorial-number { margin:5px 0 0; font-size:clamp(30px,7vw,48px); line-height:1; font-weight:900; letter-spacing:-.035em; }
+    .r142-memorial-fleet { margin-top:7px; color:#c9c9c9; font-size:18px; font-weight:700; }
+    .r142-memorial-status { display:inline-flex; align-items:center; gap:8px; margin-top:15px; padding:9px 13px; border:1px solid #a33b3b; border-radius:8px; background:rgba(120,18,18,.28); color:#ffdede; font-weight:800; }
+    .r142-memorial-status-mark { display:inline-grid; place-items:center; width:23px; height:23px; border:2px solid currentColor; border-radius:50%; font-size:17px; line-height:1; }
+    .r142-memorial-emblem { display:grid; place-items:center; width:94px; height:94px; border:1px solid #666; border-radius:50%; color:#ddd; background:radial-gradient(circle,#333 0%,#111 70%); }
+    .r142-memorial-emblem svg { width:54px; height:54px; opacity:.88; }
+    .r142-memorial-incident { margin:0 0 18px; padding:17px; border:1px solid #555; border-radius:12px; background:linear-gradient(145deg,#1b1b1b,#101010); }
+    .r142-memorial-incident-heading { display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:19px; }
+    .r142-memorial-incident-heading span { display:inline-grid; place-items:center; flex:0 0 30px; height:30px; border:1px solid #777; border-radius:50%; color:#eee; font-size:17px; }
+    .r142-memorial-incident p { margin:0 0 11px; color:#e4e4e4; line-height:1.55; }
+    .r142-memorial-incident p:last-child { margin-bottom:0; }
+    .r142-memorial-details { padding-top:14px; margin-top:15px; border-top:1px solid #555; }
+    .r142-memorial-details h4 { margin:0 0 8px; font-size:17px; }
+    .r142-memorial-details p { margin:4px 0; color:#d0d0d0; }
+    .r142-memorial-dedication { margin:17px 0 2px; padding:13px 10px 3px; border-top:1px solid #555; color:#c9c9c9; text-align:center; font-family:Georgia,serif; font-style:italic; line-height:1.45; }
+    @media(max-width:520px){ .r142-memorial-hero{padding:15px;gap:8px}.r142-memorial-emblem{width:66px;height:66px}.r142-memorial-emblem svg{width:39px;height:39px}.r142-memorial-number{font-size:clamp(27px,8vw,39px)}.r142-memorial-incident{padding:14px}.r142-memorial-incident-heading{font-size:17px} }
+
 </style>
 <!-- Phase 5.3F-R2B: universal comparison/reports, railroad reverse search, tools-preserving system switch, settings-only diagnostics -->
 </head>
@@ -8118,6 +8140,53 @@ function togglePastSightingFields(idPrefix = "pastSighting") {
     }
 }
 
+
+const R142_HISTORICAL_NOTES = Object.freeze({
+    leadSet: "Historical Incident: March 27, 2020\n\nOn March 27, 2020, the northbound 2 train operating with sets 6346–6350 and 6366–6370 was involved in a devastating fire at Central Park North–110th Street.\n\nThe fire originated aboard car 6347, the second car of set 6346–6350. A shopping cart was set on fire inside the car, causing extensive fire and smoke damage throughout the lead set.\n\nAs a result of the incident, all five cars of set 6346–6350 were permanently retired and never returned to passenger service.",
+    trailingSet: "Historical Incident: March 27, 2020\n\nSet 6366–6370 was the trailing five-car set of the ten-car northbound 2 train involved in the March 27, 2020 fire at Central Park North–110th Street.\n\nThe fire originated in car 6347, which belonged to the lead set, 6346–6350. Set 6366–6370 was the second half of the consist and was comparatively less damaged.\n\nFollowing the incident, the five cars were removed from passenger service for inspection and repairs. All five cars were subsequently repaired and returned to passenger service in November 2020."
+});
+
+function historicalR142NoteForCar(carNumber) {
+    const number = Number(carNumber);
+    if (number >= 6346 && number <= 6350) return R142_HISTORICAL_NOTES.leadSet;
+    if (number >= 6366 && number <= 6370) return R142_HISTORICAL_NOTES.trailingSet;
+    return "";
+}
+
+function newYorkDateTimeKey(date) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+        hourCycle: "h23"
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}:${values.second}`;
+}
+
+function getR142HistoricalSightingRestriction(consistCars, requestedTimestamp) {
+    const cars = [...new Set((consistCars || []).map(value => String(value)))];
+    const hasRetiredLeadSet = cars.some(value => Number(value) >= 6346 && Number(value) <= 6350);
+    const hasRepairedTrailingSet = cars.some(value => Number(value) >= 6366 && Number(value) <= 6370);
+    if (!hasRetiredLeadSet && !hasRepairedTrailingSet) return null;
+
+    const timestamp = requestedTimestamp ? new Date(requestedTimestamp) : new Date();
+    if (Number.isNaN(timestamp.getTime())) return null;
+    const localKey = newYorkDateTimeKey(timestamp);
+
+    if (hasRetiredLeadSet && localKey >= "2020-03-27T03:15:00") {
+        return "This set is no longer in passenger service. Set 6346–6350 was permanently retired following the March 27, 2020 incident. Sightings cannot be logged at or after 3:15 AM on March 27, 2020.";
+    }
+
+    if (hasRepairedTrailingSet &&
+        localKey >= "2020-03-27T03:15:00" &&
+        localKey < "2020-11-01T00:00:00") {
+        return "This set was not in passenger service at the time of this sighting. Set 6366–6370 was removed from service following the March 27, 2020 incident and returned to passenger service in November 2020. Sightings cannot be logged from 3:15 AM on March 27 through October 31, 2020.";
+    }
+
+    return null;
+}
+
 function getRequestedSightingTimestamp(idPrefix = "pastSighting") {
     const toggle = document.getElementById(`${idPrefix}Toggle`);
     if (!toggle?.checked) return { ok: true, value: null };
@@ -8374,6 +8443,12 @@ async function saveSightingImplementation() {
         ? [...new Set(pendingSighting.consistCars.map(String))]
         : [String(pendingSighting.carNumber)];
 
+    const historicalRestriction = getR142HistoricalSightingRestriction(consistCars, requestedTimestamp.value);
+    if (historicalRestriction) {
+        if (status) status.textContent = historicalRestriction;
+        return;
+    }
+
     if (fleetIdentifierTestMode) {
         const requestedTimestamp = getRequestedSightingTimestamp("subwayPastSighting");
         if (!requestedTimestamp.ok) { if (status) status.textContent = requestedTimestamp.message; return; }
@@ -8492,7 +8567,7 @@ function buildFleetShareText(carNumber, fleet, configuration = "") {
         data.serviceSpeed ? `Maximum service speed: ${data.serviceSpeed}` : "",
         data.designSpeed ? `Design speed: ${data.designSpeed}` : "",
         data.propulsion ? `Propulsion: ${data.propulsion}` : "",
-        data.notes ? `Notes: ${data.notes}` : "",
+        (historicalR142NoteForCar(carNumber) || data.notes) ? `Notes: ${historicalR142NoteForCar(carNumber) || data.notes}` : "",
         "",
         "Fleet Identifier"
     ];
@@ -12793,21 +12868,42 @@ if (
     );
 
 
-    let html = `
-
-        <div class="fleet-title">
-            ${fleet}
-        </div>
-
-        <div class="car-number">
-            Car number: <strong>${input}</strong>
-        </div>
-
+    const isR142LeadSetMemorial = number >= 6346 && number <= 6350;
+    const r142LeadSetNote = historicalR142NoteForCar(number);
+    let html = isR142LeadSetMemorial ? `
+        <section class="r142-memorial-hero" aria-label="R142 set 6346 through 6350 retired status">
+            <div>
+                <div class="r142-memorial-kicker">Historical fleet record</div>
+                <div class="r142-memorial-number">6346–6350</div>
+                <div class="r142-memorial-fleet">R142 · Five-car set</div>
+                <div class="r142-memorial-status"><span class="r142-memorial-status-mark" aria-hidden="true">×</span> Permanently Retired</div>
+                <div style="margin-top:9px;color:#d0d0d0;line-height:1.4;">This set is no longer in passenger service.</div>
+            </div>
+            <div class="r142-memorial-emblem" aria-hidden="true">
+                <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 49V17c0-4 3-7 7-7h26c4 0 7 3 7 7v32M17 19h30v21H17zM22 46l-5 8m25-8 5 8M23 29h5m8 0h5M23 35h18" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 56h46" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+            </div>
+        </section>
+        <section class="r142-memorial-incident" aria-labelledby="r142MemorialIncidentHeading">
+            <h3 class="r142-memorial-incident-heading" id="r142MemorialIncidentHeading"><span aria-hidden="true">✦</span> Historical Incident · March 27, 2020</h3>
+            <p>On March 27, 2020, the northbound 2 train operating with sets 6346–6350 and 6366–6370 was involved in a devastating fire at Central Park North–110th Street.</p>
+            <p>The fire originated aboard car 6347, the second car of set 6346–6350. A shopping cart was set on fire inside the car, causing extensive fire and smoke damage throughout the lead set.</p>
+            <p>As a result of the incident, all five cars of set 6346–6350 were permanently retired and never returned to passenger service.</p>
+            <div class="r142-memorial-details">
+                <h4>Set Details</h4>
+                <p><strong>Cars:</strong> 6346, 6347, 6348, 6349, 6350</p>
+                <p><strong>Fleet:</strong> R142</p>
+                <p><strong>Status:</strong> Permanently retired</p>
+            </div>
+        </section>
+        <div class="r142-memorial-dedication">In memory of the crew, passengers, and all those affected by the March 27, 2020 incident.</div>
+        ${repeatSightingNotice}${recentSightingAlert}${vehicleSightingSummary}${unitHistoryNotice}
+    ` : `
+        <div class="fleet-title">${fleet}</div>
+        <div class="car-number">Car number: <strong>${input}</strong></div>
         ${repeatSightingNotice}
         ${recentSightingAlert}
         ${vehicleSightingSummary}
         ${unitHistoryNotice}
-
     `;
 
 
@@ -12857,8 +12953,7 @@ if (
             ${data.designSpeed ? `<div class="label">Design speed</div><div class="${data.designSpeed === "Unknown" ? "unknown-value" : ""}">${data.designSpeed}</div>` : ""}
             ${data.propulsion ? `<div class="label">Propulsion</div><div>${data.propulsion}</div>` : ""}
 
-            <div class="label">Notes</div>
-            <div>${data.notes}</div>
+            ${isR142LeadSetMemorial ? "" : `<div class="label">Notes</div><div>${escapeHTML(r142LeadSetNote || data.notes || "None").replace(/\n/g, "<br>")}</div>`}
 
         </div>
 
@@ -12942,7 +13037,7 @@ if (
     `;
 
 
-    resultBox.className = "result";
+    resultBox.className = isR142LeadSetMemorial ? "result r142-memorial-result" : "result";
 
     resultBox.innerHTML = html;
     renderPendingConsist();
