@@ -5046,7 +5046,7 @@ function renderFleetComparison(){
     if(!left||!right){status.textContent="Choose two fleets to compare.";table.innerHTML="";return;}
     status.textContent=left.key===right.key?`Comparing ${left.name} with itself.`:`${left.name} vs. ${right.name}`;
     let rows;
-    if(activeFleetSystem==="bus") rows=[["Bus numbers",fleetComparisonRangeText(left),fleetComparisonRangeText(right)],["Builder / manufacturer",left.builder,right.builder],["Years built / delivered",left.years,right.years],["Length / type",left.length,right.length],["Powertrain",left.powertrain,right.powertrain],["Fleet / order size",left.fleetSize,right.fleetSize],["Passenger charging",left.charging,right.charging],["Maximum speed",left.maxSpeed,right.maxSpeed],["Notes",left.notes,right.notes]];
+    if(activeFleetSystem==="bus") rows=[["Bus numbers",fleetComparisonRangeText(left),fleetComparisonRangeText(right)],["Builder / manufacturer",left.builder,right.builder],["Years built / delivered",left.years,right.years],["Length / type",left.length,right.length],["Powertrain",left.powertrain,right.powertrain],["Fleet / order size",left.fleetSize,right.fleetSize],["Passenger charging",left.charging,right.charging],["Notes",left.notes,right.notes]];
     else if(activeFleetSystem==="lirr"||activeFleetSystem==="metro-north") rows=[["Vehicle numbers",fleetComparisonRangeText(left),fleetComparisonRangeText(right)],["Builder",left.builder,right.builder],["Years built",left.years,right.years],["Formation",left.formation,right.formation],["Power",left.power,right.power],["Typical system service",left.service,right.service],["Yards & facilities",(left.facilities?.join("; ")||"Facility assignment not yet verified"),(right.facilities?.join("; ")||"Facility assignment not yet verified")],["Notes",left.notes,right.notes]];
     else rows=[["Car numbers",fleetComparisonRangeText(left),fleetComparisonRangeText(right)],["Builder",left.builder,right.builder],["Years built",left.years,right.years],["Lines commonly used",left.lines,right.lines],["Division",left.division,right.division],["Factory version",left.factory,right.factory],["Passenger version",left.passenger,right.passenger],["Fleet size",left.built,right.built],["Maximum service speed",left.serviceSpeed,right.serviceSpeed],["Design speed",left.designSpeed,right.designSpeed],["Propulsion",left.propulsion,right.propulsion],["Notes",left.notes,right.notes]];
     table.innerHTML=`<div class="fleet-compare-row"><div class="fleet-compare-cell fleet-compare-label">Specification</div><div class="fleet-compare-cell fleet-compare-heading">${escapeHTML(left.name)}</div><div class="fleet-compare-cell fleet-compare-heading">${escapeHTML(right.name)}</div></div>${rows.map(([label,a,b])=>`<div class="fleet-compare-row"><div class="fleet-compare-cell fleet-compare-label">${escapeHTML(label)}</div><div class="fleet-compare-cell">${fleetComparisonValue(a)}</div><div class="fleet-compare-cell">${fleetComparisonValue(b)}</div></div>`).join("")}`;
@@ -7430,6 +7430,8 @@ function chooseLine(line) {
     pendingSighting.viaMode = false;
     updateLineChoiceUI();
 
+    if (idPrefix === "subwayPastSighting") refreshHistoricalR62Consist();
+
     const stationInput = document.getElementById("sightingStation");
     if (stationInput?.dataset.stationId) {
         const station = standardizedStations.find(s => String(s.id) === String(stationInput.dataset.stationId));
@@ -7579,6 +7581,13 @@ function getVerifiedLinkedUnit(fleet, carNumber) {
         };
     }
 
+    // Current R62 unit after the 1991 Union Square derailment: 1438 replaced scrapped car 1435.
+    // The historical pre-incident formation is selected dynamically by the past-sighting date.
+    if (fleet === "R62" && [1431, 1432, 1433, 1434, 1435, 1438].includes(car)) {
+        const cars = ["1431", "1432", "1433", "1434", "1435"];
+        return { fleet, cars, searchedPosition: cars.indexOf(String(car)) + 1, size: 5, verified: true, maxUnitsPerTrain: 2 };
+    }
+
     // A Division: R62 and R142-family cars use five-car linked units.
     if (fleet === "R62" && car >= 1301 && car <= 1625) {
         return makeSequentialUnit(1301, 1625, 5, 2);
@@ -7706,7 +7715,48 @@ function resetPendingConsist() {
     pendingSighting.coupledUnit = null;
 }
 
+function getR62HistoricalConsistForPendingSighting() {
+    if (!pendingSighting || pendingSighting.fleet !== "R62") return null;
+    const toggle = document.getElementById("subwayPastSightingToggle");
+    const raw = document.getElementById("subwayPastSightingDateTime")?.value || "";
+    const date = toggle?.checked && raw ? new Date(raw) : new Date();
+    if (Number.isNaN(date.getTime())) return null;
+    const localKey = newYorkDateTimeKey(date);
+    const beforeIncident = localKey < "1991-08-28T00:16:00";
+    const car = Number(pendingSighting.carNumber);
+    if (beforeIncident && car >= 1436 && car <= 1440) {
+        const cars = ["1436", "1437", "1438", "1439", "1440"];
+        return { fleet: "R62", cars, searchedPosition: cars.indexOf(String(car)) + 1, size: 5, verified: true, maxUnitsPerTrain: 2 };
+    }
+    if ([1431, 1432, 1433, 1434, 1435, 1438].includes(car)) {
+        const cars = (beforeIncident ? ["1431", "1432", "1433", "1434", "1435"] : ["1431", "1432", "1433", "1434", "1438"]);
+        // Before the derailment, car 1438 belonged to the leading 1436–1440 unit.
+        if (beforeIncident && car === 1438) return null;
+        return { fleet: "R62", cars, searchedPosition: cars.indexOf(String(car)) + 1, size: 5, verified: true, maxUnitsPerTrain: 2 };
+    }
+    if (car >= 1436 && car <= 1440) return null;
+    return null;
+}
+
+function refreshHistoricalR62Consist() {
+    if (!pendingSighting || pendingSighting.fleet !== "R62") return;
+    const historicalUnit = getR62HistoricalConsistForPendingSighting();
+    if (historicalUnit) {
+        pendingSighting.linkedUnit = historicalUnit;
+        pendingSighting.consistCars = [String(pendingSighting.carNumber)];
+    } else {
+        pendingSighting.linkedUnit = null;
+        pendingSighting.consistCars = [String(pendingSighting.carNumber)];
+    }
+    renderPendingConsist();
+}
+
 function renderPendingConsist() {
+    if (pendingSighting?.fleet === "R62") {
+        const historicalUnit = getR62HistoricalConsistForPendingSighting();
+        if (historicalUnit) pendingSighting.linkedUnit = historicalUnit;
+        else if ([1436,1437,1439,1440].includes(Number(pendingSighting.carNumber))) pendingSighting.linkedUnit = null;
+    }
     const wrap = document.getElementById("consistCars");
     const summary = document.getElementById("consistSummary");
     if (!wrap || !pendingSighting) return;
@@ -8115,7 +8165,7 @@ function pastSightingFieldsHTML(vehicleLabel = "train", idPrefix = "pastSighting
             </div>
             <div id="${idPrefix}Fields" class="hidden" style="margin-top:10px;">
                 <label for="${idPrefix}DateTime">Date &amp; time spotted</label>
-                <input id="${idPrefix}DateTime" type="datetime-local" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
+                <input id="${idPrefix}DateTime" type="datetime-local" oninput="if('${idPrefix}'==='subwayPastSighting')refreshHistoricalR62Consist()" style="width:100%;padding:12px;font-size:16px;border-radius:9px;">
             </div>
         </div>`;
 }
@@ -8146,6 +8196,18 @@ const R142_HISTORICAL_NOTES = Object.freeze({
     trailingSet: "Historical Incident: March 27, 2020\n\nSet 6366–6370 was the trailing five-car set of the ten-car northbound 2 train involved in the March 27, 2020 fire at Central Park North–110th Street.\n\nThe fire originated in car 6347, which belonged to the lead set, 6346–6350. Set 6366–6370 was the second half of the consist and was comparatively less damaged.\n\nFollowing the incident, the five cars were removed from passenger service for inspection and repairs. All five cars were subsequently repaired and returned to passenger service in November 2020."
 });
 
+const R62_UNION_SQUARE_NOTES = Object.freeze({
+    retired1435: "Historical Fleet Record: August 28, 1991\n\nCar 1435 was part of the original R62 unit 1431–1435 involved in the Union Square derailment on August 28, 1991. The car was severely damaged in the incident and was subsequently scrapped. Car 1438 survived and was later converted to an A-car configuration to replace 1435 in the re-formed unit, which became 1431, 1432, 1433, 1434, and 1438.",
+    memorial: "Historical Incident: August 28, 1991\n\nOn August 28, 1991, a southbound 4 train derailed near 14th Street–Union Square while traversing a crossover. Several cars left the tracks and struck structural support columns, causing catastrophic damage.\n\nR62 cars 1436, 1437, 1439, and 1440 were among the cars destroyed or damaged beyond repair and were subsequently scrapped. These cars belonged to the leading five-car unit 1436–1440.\n\nCar 1435, from the following unit, was also severely damaged and scrapped. Car 1438 survived and later replaced 1435 in the re-formed following unit."
+});
+
+function historicalR62NoteForCar(carNumber) {
+    const number = Number(carNumber);
+    if (number === 1435) return R62_UNION_SQUARE_NOTES.retired1435;
+    if ([1436, 1437, 1439, 1440].includes(number)) return R62_UNION_SQUARE_NOTES.memorial;
+    return "";
+}
+
 function historicalR142NoteForCar(carNumber) {
     const number = Number(carNumber);
     if (number >= 6346 && number <= 6350) return R142_HISTORICAL_NOTES.leadSet;
@@ -8168,7 +8230,8 @@ function getR142HistoricalSightingRestriction(consistCars, requestedTimestamp) {
     const cars = [...new Set((consistCars || []).map(value => String(value)))];
     const hasRetiredLeadSet = cars.some(value => Number(value) >= 6346 && Number(value) <= 6350);
     const hasRepairedTrailingSet = cars.some(value => Number(value) >= 6366 && Number(value) <= 6370);
-    if (!hasRetiredLeadSet && !hasRepairedTrailingSet) return null;
+    const hasRetiredR62Car = cars.some(value => [1435, 1436, 1437, 1439, 1440].includes(Number(value)));
+    if (!hasRetiredLeadSet && !hasRepairedTrailingSet && !hasRetiredR62Car) return null;
 
     const timestamp = requestedTimestamp ? new Date(requestedTimestamp) : new Date();
     if (Number.isNaN(timestamp.getTime())) return null;
@@ -8182,6 +8245,10 @@ function getR142HistoricalSightingRestriction(consistCars, requestedTimestamp) {
         localKey >= "2020-03-27T03:15:00" &&
         localKey < "2020-11-01T00:00:00") {
         return "This set was not in passenger service at the time of this sighting. Set 6366–6370 was removed from service following the March 27, 2020 incident and returned to passenger service in November 2020. Sightings cannot be logged from 3:15 AM on March 27 through October 31, 2020.";
+    }
+
+    if (hasRetiredR62Car && localKey >= "1991-08-28T00:16:00") {
+        return "This R62 car was permanently retired following the August 28, 1991 Union Square derailment. Sightings cannot be logged at or after 12:16 AM on August 28, 1991.";
     }
 
     return null;
@@ -8567,7 +8634,7 @@ function buildFleetShareText(carNumber, fleet, configuration = "") {
         data.serviceSpeed ? `Maximum service speed: ${data.serviceSpeed}` : "",
         data.designSpeed ? `Design speed: ${data.designSpeed}` : "",
         data.propulsion ? `Propulsion: ${data.propulsion}` : "",
-        (historicalR142NoteForCar(carNumber) || data.notes) ? `Notes: ${historicalR142NoteForCar(carNumber) || data.notes}` : "",
+        (historicalR62NoteForCar(carNumber) || historicalR142NoteForCar(carNumber) || data.notes) ? `Notes: ${historicalR62NoteForCar(carNumber) || historicalR142NoteForCar(carNumber) || data.notes}` : "",
         "",
         "Fleet Identifier"
     ];
@@ -10157,22 +10224,22 @@ const busFleetData = [
     { ranges:[[2400,2489]], model:"Prevost X3-45 Commuter (1st Generation)", builder:"Prevost", years:"2011–2012", length:"45 ft coach", powertrain:"Diesel", fleetSize:"90 buses", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Older NYCT express-coach fleet; active count changes as retirements proceed." },
     { ranges:[[2490,2789]], model:"Prevost X3-45 Commuter (1st Generation)", builder:"Prevost", years:"2014–2016", length:"45 ft coach", powertrain:"Diesel", fleetSize:"300 buses", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"NYCT express-coach fleet." },
     { ranges:[[3000,3474],[4300,4329]], model:"Motor Coach Industries D4500CL", builder:"Motor Coach Industries", years:"2004–2007", length:"45 ft coach", powertrain:"Diesel", fleetSize:"505 numbered positions across the original 3000–3474 and 4300–4329 blocks", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Older MTA Bus express-coach fleet; many units have retired." },
-    { ranges:[[185,672]], model:"New Flyer C40LF", builder:"New Flyer", years:"2011–2013", length:"40 ft", powertrain:"CNG", fleetSize:"488 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Built before passenger charging requirements were implemented. All C40LFs have no passenger charging; assignment details can change by individual bus." },
+    { ranges:[[185,672]], model:"New Flyer C40LF", builder:"New Flyer", years:"2011–2013", length:"40 ft", powertrain:"CNG", fleetSize:"488 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Assignment details can change by individual bus." },
     { ranges:[[4343,4702]], model:"Orion VII Next Generation Hybrid", builder:"Orion Bus Industries", years:"2009–2010", length:"40 ft", powertrain:"Diesel-electric hybrid", fleetSize:"360 buses in original numbered range; active roster is now a retirement-era subset", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Retirement-era fleet. Individual active units are non-contiguous; depot assignment is handled separately from fleet identity." },
     { ranges:[[7000,7089]], model:"Orion VII EPA10", builder:"Orion Bus Industries", years:"2011", length:"40 ft", powertrain:"Diesel", fleetSize:"90 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Third-generation Orion VII order." },
     { ranges:[[8000,8089]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2011", length:"40 ft", powertrain:"Diesel", fleetSize:"90 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Third-generation LFS order." },
     { ranges:[[4810,4899]], model:"New Flyer XD40 Xcelsior", builder:"New Flyer", years:"2011–2012", length:"40 ft", powertrain:"Diesel", fleetSize:"90 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Early MTA Xcelsior order." },
     { ranges:[[7090,7483]], model:"New Flyer XD40 Xcelsior", builder:"New Flyer", years:"2014–2015", length:"40 ft", powertrain:"Diesel", fleetSize:"394 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Large 2014–2015 XD40 order." },
-    { ranges:[[8090,8503]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2015–2016", length:"40 ft", powertrain:"Diesel", fleetSize:"414 buses (original numbered range)", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Fourth-generation LFS order." },
+    { ranges:[[8090,8503]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2015–2016", length:"40 ft", powertrain:"Diesel", fleetSize:"414 buses (original numbered range)", charging:"No passenger charging", maxSpeed:"Unknown", notes:"Fourth-generation LFS order." },
     { ranges:[[673,810]], model:"New Flyer XN40 Xcelsior", builder:"New Flyer", years:"2016–2017", length:"40 ft", powertrain:"CNG", fleetSize:"138 buses (original numbered range)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"CNG Xcelsior order." },
     { ranges:[[7484,7850]], model:"New Flyer XD40 Xcelsior", builder:"New Flyer", years:"2017–2019", length:"40 ft", powertrain:"Diesel", fleetSize:"367 buses (original numbered range)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"Depot and route assignments vary by bus." },
     { ranges:[[8504,8754]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2019", length:"40 ft", powertrain:"Diesel", fleetSize:"251 buses (original numbered range)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"SmartBus-era LFS order." },
     { ranges:[[9500,9509]], model:"New Flyer XDE40 Xcelsior", builder:"New Flyer", years:"2018", length:"40 ft", powertrain:"Diesel-electric hybrid", fleetSize:"10 buses", charging:"2× USB-A", maxSpeed:"Unknown", notes:"Pilot/small hybrid order." },
     { ranges:[[9620,9912]], model:"Nova Bus LFS Hybrid", builder:"Nova Bus", years:"2021–2022", length:"40 ft", powertrain:"Diesel-electric hybrid", fleetSize:"293 buses (original numbered range)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"Passenger-power hardware may differ by order/subfleet; do not generalize without verification." },
-    { ranges:[[8755,8963]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2021–2022", length:"40 ft", powertrain:"Diesel", fleetSize:"209 buses (original numbered range)", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"Fourth-generation LFS order." },
+    { ranges:[[8755,8963]], model:"Nova Bus LFS", builder:"Nova Bus", years:"2021–2022", length:"40 ft", powertrain:"Diesel", fleetSize:"209 buses (original numbered range)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"Fourth-generation LFS order." },
     { ranges:[[9416,9499],[9510,9619]], model:"New Flyer XDE40 Xcelsior", builder:"New Flyer", years:"2021–2022", length:"40 ft", powertrain:"Diesel-electric hybrid", fleetSize:"194 buses (original numbered ranges)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"Hybrid Xcelsior order." },
     { ranges:[[7851,7989]], model:"New Flyer XD40 Xcelsior", builder:"New Flyer", years:"2021–2022", length:"40 ft", powertrain:"Diesel", fleetSize:"139 buses (original numbered range)", charging:"2× USB-A", maxSpeed:"Unknown", notes:"Later-generation XD40 order." },
-    { ranges:[[8964,9271]], model:"Nova Bus LFS SmartBus", builder:"Nova Bus", years:"2023–2024", length:"40 ft", powertrain:"Diesel", fleetSize:"308 buses", charging:"Not yet verified for this order", maxSpeed:"Unknown", notes:"MTA Bus Company standard-bus order." },
+    { ranges:[[8964,9271]], model:"Nova Bus LFS SmartBus", builder:"Nova Bus", years:"2023–2024", length:"40 ft", powertrain:"Diesel", fleetSize:"308 buses", charging:"2× USB-A", maxSpeed:"Unknown", notes:"MTA Bus Company standard-bus order." },
     { ranges:[[9272,9387]], model:"New Flyer XD40 Xcelsior", builder:"New Flyer", years:"2024", length:"40 ft", powertrain:"Diesel", fleetSize:"116 buses", charging:"1× USB-A + 1× USB-C", maxSpeed:"Unknown", notes:"Do not assume every XD40 generation has the same passenger-power hardware." },
     { ranges:[[4965,5024],[5030,5216]], model:"New Flyer XE40 Xcelsior CHARGE", builder:"New Flyer", years:"2024–2026", length:"40 ft", powertrain:"Battery-electric", fleetSize:"247 buses in contracted numbered ranges", charging:"Passenger charging configuration not yet verified by bus number", maxSpeed:"Unknown", notes:"Battery-electric fleet; deliveries/active count change over time." },
     { ranges:[[5025,5029]], model:"Nova Bus LFSe+", builder:"Nova Bus", years:"2025–2026", length:"40 ft", powertrain:"Battery-electric", fleetSize:"5 buses", charging:"Passenger charging configuration not yet verified", maxSpeed:"Unknown", notes:"Small battery-electric order." },
@@ -10444,7 +10511,6 @@ async function identifyBus() {
                 <div class="label">Current depot assignment</div><div class="unknown-value">N/A</div>
                 <div class="label">Routes operated by this depot</div><div class="unknown-value">N/A</div>
                 <div class="label">Passenger charging</div><div class="unknown-value">N/A</div>
-                <div class="label">Maximum speed</div><div class="unknown-value">N/A</div>
                 <div class="label">Other notes / features</div><div class="unknown-value">N/A</div>
             </div>
             <div class="sighting-panel">
@@ -10508,7 +10574,6 @@ async function identifyBus() {
             <div class="label">Current depot assignment</div><div>${assignment?.depot ? facilityAssignmentsHTML("bus", assignment.depot, "depot") : '<span class="unknown-value">Depot assignment not yet verified</span>'}</div>
             <div class="label">Routes operated by this depot</div><div class="${assignment ? "" : "unknown-value"}">${escapeHTML(assignment?.routes || "Available after the depot assignment is verified")}</div>
             <div class="label">Passenger charging</div><div class="${String(busPassengerCharging(number,data,specific)).toLowerCase().includes("not yet") ? "unknown-value" : ""}">${escapeHTML(busPassengerCharging(number,data,specific))}</div>
-            <div class="label">Maximum speed</div><div class="unknown-value">${escapeHTML(data.maxSpeed)}</div>
             <div class="label">Other notes / features</div><div>${escapeHTML(`${specific.notes ? `${data.notes} ${specific.notes}` : data.notes}${statusException ? ` ${statusException.note}` : ""}`)}</div>
         </div>
         ${shareIdentifierActionsHTML("bus", input, data.model)}
@@ -12869,7 +12934,10 @@ if (
 
 
     const isR142LeadSetMemorial = number >= 6346 && number <= 6350;
+    const isR62UnionSquareMemorial = [1436, 1437, 1439, 1440].includes(number);
+    const isR62RetiredIndividual = number === 1435;
     const r142LeadSetNote = historicalR142NoteForCar(number);
+    const r62HistoricalNote = historicalR62NoteForCar(number);
     let html = isR142LeadSetMemorial ? `
         <section class="r142-memorial-hero" aria-label="R142 set 6346 through 6350 retired status">
             <div>
@@ -12896,6 +12964,24 @@ if (
             </div>
         </section>
         <div class="r142-memorial-dedication">In memory of the crew, passengers, and all those affected by the March 27, 2020 incident.</div>
+        ${repeatSightingNotice}${recentSightingAlert}${vehicleSightingSummary}${unitHistoryNotice}
+    ` : (isR62UnionSquareMemorial || isR62RetiredIndividual) ? `
+        <section class="r142-memorial-hero" aria-label="R62 historical retired car record">
+            <div>
+                <div class="r142-memorial-kicker">Historical fleet record</div>
+                <div class="r142-memorial-number">${isR62UnionSquareMemorial ? "1436–1440" : "1435"}</div>
+                <div class="r142-memorial-fleet">R62 · ${isR62UnionSquareMemorial ? "Five-car unit" : "Individual car"}</div>
+                <div class="r142-memorial-status"><span class="r142-memorial-status-mark" aria-hidden="true">×</span> Permanently Retired</div>
+                <div style="margin-top:9px;color:#d0d0d0;line-height:1.4;">${isR62UnionSquareMemorial ? "This unit was permanently retired following the Union Square derailment." : "This car was permanently retired following the Union Square derailment."}</div>
+            </div>
+            <div class="r142-memorial-emblem" aria-hidden="true"><svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 49V17c0-4 3-7 7-7h26c4 0 7 3 7 7v32M17 19h30v21H17zM22 46l-5 8m25-8 5 8M23 29h5m8 0h5M23 35h18" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 56h46" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></div>
+        </section>
+        <section class="r142-memorial-incident" aria-label="Union Square derailment history">
+            <h3 class="r142-memorial-incident-heading"><span aria-hidden="true">✦</span> Historical Incident · August 28, 1991</h3>
+            ${isR62UnionSquareMemorial ? `<p>On August 28, 1991, a southbound 4 train derailed near 14th Street–Union Square while traversing a crossover. Several cars left the tracks and struck structural support columns, causing catastrophic damage.</p><p>R62 cars 1436, 1437, 1439, and 1440 were among the cars destroyed or damaged beyond repair and were subsequently scrapped.</p>` : `<p>Car 1435 was part of the following R62 unit involved in the August 28, 1991 Union Square derailment. It was severely damaged and subsequently scrapped.</p><p>Car 1438 survived and later replaced 1435 in the re-formed unit.</p>`}
+            <div class="r142-memorial-details"><h4>Fleet Details</h4><p><strong>Car:</strong> ${number}</p><p><strong>Fleet:</strong> R62</p><p><strong>Status:</strong> Permanently retired</p></div>
+        </section>
+        <div class="r142-memorial-dedication">In memory of everyone affected by the August 28, 1991 Union Square derailment.</div>
         ${repeatSightingNotice}${recentSightingAlert}${vehicleSightingSummary}${unitHistoryNotice}
     ` : `
         <div class="fleet-title">${fleet}</div>
@@ -12953,7 +13039,7 @@ if (
             ${data.designSpeed ? `<div class="label">Design speed</div><div class="${data.designSpeed === "Unknown" ? "unknown-value" : ""}">${data.designSpeed}</div>` : ""}
             ${data.propulsion ? `<div class="label">Propulsion</div><div>${data.propulsion}</div>` : ""}
 
-            ${isR142LeadSetMemorial ? "" : `<div class="label">Notes</div><div>${escapeHTML(r142LeadSetNote || data.notes || "None").replace(/\n/g, "<br>")}</div>`}
+            ${(isR142LeadSetMemorial || isR62UnionSquareMemorial || isR62RetiredIndividual) ? "" : `<div class="label">Notes</div><div>${escapeHTML(r62HistoricalNote || r142LeadSetNote || data.notes || "None").replace(/\n/g, "<br>")}</div>`}
 
         </div>
 
@@ -13037,7 +13123,7 @@ if (
     `;
 
 
-    resultBox.className = isR142LeadSetMemorial ? "result r142-memorial-result" : "result";
+    resultBox.className = (isR142LeadSetMemorial || isR62UnionSquareMemorial || isR62RetiredIndividual) ? "result r142-memorial-result" : "result";
 
     resultBox.innerHTML = html;
     renderPendingConsist();
