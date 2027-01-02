@@ -1866,6 +1866,10 @@
     .r142-memorial-dedication { margin:17px 0 2px; padding:13px 10px 3px; border-top:1px solid #555; color:#c9c9c9; text-align:center; font-family:Georgia,serif; font-style:italic; line-height:1.45; }
     @media(max-width:520px){ .r142-memorial-hero{padding:15px;gap:8px}.r142-memorial-emblem{width:66px;height:66px}.r142-memorial-emblem svg{width:39px;height:39px}.r142-memorial-number{font-size:clamp(27px,8vw,39px)}.r142-memorial-incident{padding:14px}.r142-memorial-incident-heading{font-size:17px} }
 
+
+/* App Mode: retain only the sighting form when Logging Mode is selected. */
+.result.logging-mode-active > :not(.sighting-panel) { display: none !important; }
+.result.logging-mode-active > .sighting-panel { margin-top: 0 !important; }
 </style>
 <!-- Phase 5.3F-R2B: universal comparison/reports, railroad reverse search, tools-preserving system switch, settings-only diagnostics -->
 </head>
@@ -1944,6 +1948,13 @@
             <option value="light">Light</option>
             <option value="system">System</option>
         </select>
+
+        <label for="appModeSelect" style="display:block;margin-top:16px;">App Mode</label>
+        <select id="appModeSelect" onchange="setFleetAppMode(this.value)">
+            <option value="information">Information Mode</option>
+            <option value="logging">Logging Mode</option>
+        </select>
+        <div class="account-small-note" style="margin-top:6px;">Information Mode shows full fleet details. Logging Mode shows only the sighting logging section.</div>
 
         <div class="express-awareness-warning" role="status" aria-live="polite">
             <div class="express-awareness-warning-title">
@@ -2676,6 +2687,31 @@ function setTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("fleetIdentifierTheme", theme);
 }
+
+const FLEET_APP_MODE_KEY = "fleetIdentifierAppMode";
+let fleetAppMode = localStorage.getItem(FLEET_APP_MODE_KEY) === "logging" ? "logging" : "information";
+function applyFleetAppMode() {
+    const active = fleetAppMode === "logging";
+    ["result", "busResult", "lirrResult", "metroNorthResult"].forEach(id => {
+        const box = document.getElementById(id);
+        if (box) box.classList.toggle("logging-mode-active", active);
+    });
+}
+function setFleetAppMode(mode) {
+    fleetAppMode = mode === "logging" ? "logging" : "information";
+    localStorage.setItem(FLEET_APP_MODE_KEY, fleetAppMode);
+    applyFleetAppMode();
+}
+window.addEventListener("DOMContentLoaded", () => {
+    const select = document.getElementById("appModeSelect");
+    if (select) select.value = fleetAppMode;
+    applyFleetAppMode();
+    const observer = new MutationObserver(() => applyFleetAppMode());
+    ["result", "busResult", "lirrResult", "metroNorthResult"].forEach(id => {
+        const box = document.getElementById(id);
+        if (box) observer.observe(box, { childList: true, subtree: true });
+    });
+});
 
 
 // Phase 5.2 — account/profile services belong to Fleet Identifier itself,
@@ -10634,15 +10670,16 @@ async function identifyBus() {
 
 
 const BUS_SAVED_LOCATIONS_KEY = "fleetIdentifier.savedBusCustomLocations.v1";
-function getSavedBusLocations(){
+let activeCloudBusLocations = null;
+function getLocalSavedBusLocations(){
     try{
         const rows=JSON.parse(localStorage.getItem(BUS_SAVED_LOCATIONS_KEY)||"[]");
         const cleaned=Array.isArray(rows)?rows.filter(x=>typeof x==="string"&&x.trim()).map(x=>x.trim()).filter(x=>x.toLowerCase()!=="eastern pkwy / prospect pl"):[];
-        // Remove the starter example inserted by the previous build; locations must be user-saved.
         if(Array.isArray(rows) && cleaned.length!==rows.length) localStorage.setItem(BUS_SAVED_LOCATIONS_KEY,JSON.stringify(cleaned));
         return cleaned;
     }catch(_){return [];}
 }
+function getSavedBusLocations(){return activeCloudBusLocations===null?getLocalSavedBusLocations():activeCloudBusLocations.slice();}
 function renderSavedBusLocations(){
     const select=document.getElementById("busSavedLocationSelect");
     const picker=document.getElementById("busSavedLocationPicker");
@@ -10653,12 +10690,53 @@ function renderSavedBusLocations(){
     if(picker) picker.classList.toggle("hidden",rows.length===0);
 }
 function chooseSavedBusLocation(value){const input=document.getElementById("busSightingLocation");if(input&&value)input.value=value;}
-function saveCurrentBusLocation(){
+async function syncSavedBusLocations(session){
+    activeCloudBusLocations=null;
+    if(!session?.user?.id){renderSavedBusLocations();return;}
+    try{
+        const localRows=getLocalSavedBusLocations();
+        const {data:existing,error:readError}=await supabaseClient.from("user_saved_bus_locations").select("location").order("created_at",{ascending:true});
+        if(readError) throw readError;
+        const cloudRows=(existing||[]).map(row=>String(row.location||"").trim()).filter(Boolean);
+        const known=new Set(cloudRows.map(x=>x.toLowerCase()));
+        const toMigrate=localRows.filter(x=>!known.has(x.toLowerCase())).map(location=>({user_id:session.user.id,location}));
+        if(toMigrate.length){
+            const {error:insertError}=await supabaseClient.from("user_saved_bus_locations").insert(toMigrate);
+            if(insertError) throw insertError;
+        }
+        const {data:allRows,error:finalReadError}=await supabaseClient.from("user_saved_bus_locations").select("location").order("created_at",{ascending:true});
+        if(finalReadError) throw finalReadError;
+        activeCloudBusLocations=[...new Map((allRows||[]).map(row=>[String(row.location||"").trim().toLowerCase(),String(row.location||"").trim()])).values()];
+        renderSavedBusLocations();
+    }catch(error){
+        console.warn("Could not sync saved bus locations:",error);
+        activeCloudBusLocations=null;
+        renderSavedBusLocations();
+        const status=document.getElementById("busSavedLocationStatus");
+        if(status) status.textContent="Could not sync saved locations. Your on-device locations are still available.";
+    }
+}
+async function saveCurrentBusLocation(){
     const input=document.getElementById("busSightingLocation"),value=String(input?.value||"").trim(),status=document.getElementById("busSavedLocationStatus");
     if(!value){if(status)status.textContent="Enter a custom location first.";return;}
-    const rows=getSavedBusLocations();if(!rows.some(x=>x.toLowerCase()===value.toLowerCase()))rows.push(value);
-    try{localStorage.setItem(BUS_SAVED_LOCATIONS_KEY,JSON.stringify(rows));renderSavedBusLocations();const select=document.getElementById("busSavedLocationSelect");if(select)select.value=value;if(status)status.textContent="Location saved on this device.";}
-    catch(_){if(status)status.textContent="Could not save this location in browser storage.";}
+    try{
+        const {data:{session}}=await supabaseClient.auth.getSession();
+        if(session?.user?.id){
+            const rows=getSavedBusLocations();
+            if(rows.some(x=>x.toLowerCase()===value.toLowerCase())){if(status)status.textContent="Location already saved to your account.";return;}
+            const {error}=await supabaseClient.from("user_saved_bus_locations").insert({user_id:session.user.id,location:value});
+            if(error) throw error;
+            if(activeCloudBusLocations===null) activeCloudBusLocations=[];
+            activeCloudBusLocations.push(value);
+            if(status)status.textContent="Location saved to your account.";
+        }else{
+            const rows=getLocalSavedBusLocations();if(!rows.some(x=>x.toLowerCase()===value.toLowerCase()))rows.push(value);
+            localStorage.setItem(BUS_SAVED_LOCATIONS_KEY,JSON.stringify(rows));
+            if(status)status.textContent="Location saved on this device. Sign in to sync it across devices.";
+        }
+        renderSavedBusLocations();
+        const select=document.getElementById("busSavedLocationSelect");if(select)select.value=value;
+    }catch(error){console.error("Could not save bus location:",error);if(status)status.textContent="Could not save this location. Please try again.";}
 }
 function busDepotOptionsHTML(fleetNumber=""){
     const assignment=Number.isFinite(Number(fleetNumber))?getBusAssignment(Number(fleetNumber)):null;
@@ -15584,6 +15662,7 @@ async function initializeAuth() {
     }
 
     await renderAuthState(data?.session || null);
+    await syncSavedBusLocations(data?.session || null);
 
     supabaseClient.auth.onAuthStateChange(async (event, session) => {
         // Navigation rules are identical signed in or signed out. Re-sync the
@@ -15596,6 +15675,7 @@ async function initializeAuth() {
         });
 
         await renderAuthState(session);
+        setTimeout(() => syncSavedBusLocations(session), 0);
 
         if (sessionDiagnosticsEnabled()) {
             setTimeout(refreshSessionDiagnostics, 0);
